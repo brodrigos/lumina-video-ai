@@ -1063,6 +1063,10 @@ def main(argv: list[str] | None = None) -> int:
     if "--version" in argv:
         print(f"{APP_NAME} v{__version__}")
         return 0
+    if "--list-codecs" in argv:
+        for codec in detect_codecs():
+            print(f"{codec.key}\t{codec.label}")
+        return 0
     if "--check-updates" in argv:
         from .updater import check_now
         ok, message = check_now()
