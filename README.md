@@ -63,10 +63,12 @@ Valores de referência (RTX 3070 Ti, entrada 480×360): Real-ESRGAN Plus ≈ 1,7
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install PySide6-Essentials PySide6-Addons pyinstaller
-./packaging/build_appimage.sh
+bash packaging/build_appimage.sh
 ```
 
 O script `packaging/build_appimage.sh` usa o PyInstaller, o AppImage oficial do Video2X e o `appimagetool` (por padrão em `~/.cache/lumina-tools/`). Para rodar em desenvolvimento: `.venv/bin/python run.py`.
+
+O workflow `.github/workflows/release.yml` compila o AppImage no GitHub Actions a cada tag `v*` (ou execução manual) e anexa o AppImage e o `.sha256` à release correspondente — é ele que alimenta o autoupdater.
 
 ## Estrutura
 
