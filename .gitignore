@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+
+# Build
+build/
+dist/
+*.spec
+
+# Generated icons (created from assets/*.svg by packaging/build_appimage.sh)
+assets/icon-*.png
+
+# OS
+.DS_Store
