@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lumina-video-ai"
+version = "1.0.0"
+description = "Interface gráfica para melhorar e ampliar vídeos com IA (motor Video2X), com pré-visualização de trechos e exportação em 1080p/AV1"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+    "PySide6-Essentials>=6.7",
+    "PySide6-Addons>=6.7",
+]
+
+[project.scripts]
+lumina-video-ai = "lumina_video_ai.app:main"
+
+[project.urls]
+Homepage = "https://github.com/brodrigos/lumina-video-ai"
+Releases = "https://github.com/brodrigos/lumina-video-ai/releases"
+
+[tool.setuptools.packages.find]
+include = ["lumina_video_ai*"]
