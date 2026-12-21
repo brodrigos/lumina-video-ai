@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
+
+TARGET_FPS = 60
+RIFE_MODEL = "rife-v4.6"
 
 
 @dataclass(frozen=True)
@@ -237,3 +241,15 @@ def needs_second_pass(processor: str, reduce_1080: bool) -> bool:
     if processor == "libplacebo":
         return False
     return bool(reduce_1080)
+
+
+def fps60_active(src_fps: float, fps60: bool) -> bool:
+    """True when the 60 fps output option should interpolate this source."""
+    return bool(fps60) and src_fps < TARGET_FPS - 0.5
+
+
+def rife_multiplier(src_fps: float) -> int:
+    """Smallest integer frame-rate multiplier that reaches at least 60 fps."""
+    if src_fps <= 0:
+        return 2
+    return max(2, int(math.ceil(TARGET_FPS / src_fps - 0.02)))

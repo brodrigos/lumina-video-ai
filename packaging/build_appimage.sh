@@ -79,13 +79,16 @@ mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" \
 
 cp -a "$PY_DIST/lumina-video-ai" "$APPDIR/usr/lib/lumina-video-ai"
 
-# Engine (sem os modelos RIFE e sem headers, que não são usados pelo app)
+# Engine (modelos de IA usados pelo app + apenas o modelo RIFE rife-v4.6; sem headers)
 cp -a "$ENGINE/usr/bin/video2x" "$APPDIR/usr/share/lumina/engine/usr/bin/video2x"
 cp -a "$ENGINE/usr/lib/." "$APPDIR/usr/share/lumina/engine/usr/lib/"
 for model in realesrgan realcugan libplacebo; do
     cp -a "$ENGINE/usr/share/video2x/models/$model" \
           "$APPDIR/usr/share/lumina/engine/usr/share/video2x/models/"
 done
+mkdir -p "$APPDIR/usr/share/lumina/engine/usr/share/video2x/models/rife"
+cp -a "$ENGINE/usr/share/video2x/models/rife/rife-v4.6" \
+      "$APPDIR/usr/share/lumina/engine/usr/share/video2x/models/rife/"
 for extra in licenses; do
     if [ -d "$ENGINE/usr/share/$extra" ]; then
         cp -a "$ENGINE/usr/share/$extra" "$APPDIR/usr/share/lumina/engine/usr/share/"

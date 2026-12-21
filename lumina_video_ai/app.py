@@ -26,7 +26,8 @@ from .media import (
     format_seconds, format_size, launch_detached, open_external,
 )
 from .models import (
-    PROCESSORS, REALCUGAN_NOISE_LEVELS, get_codec, get_model, target_dimensions,
+    PROCESSORS, REALCUGAN_NOISE_LEVELS, TARGET_FPS, fps60_active, get_codec, get_model,
+    target_dimensions,
 )
 from .theme import apply_theme
 from .updater import (
@@ -66,7 +67,7 @@ def resource_path(relative: str) -> Path:
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(APP_NAME)
+        self.setWindowTitle(f"{APP_NAME} v{__version__}")
         self.resize(1460, 900)
         self.setMinimumSize(1180, 740)
         icon_file = resource_path("assets/icon-256.png")
@@ -126,6 +127,7 @@ class MainWindow(QMainWindow):
         title.setObjectName("appTitle")
         version_chip = QLabel(f"v{__version__}")
         version_chip.setObjectName("versionChip")
+        version_chip.setToolTip(f"{APP_NAME} — versão {__version__}")
         head.addWidget(logo)
         head.addWidget(title)
         head.addWidget(version_chip)
@@ -218,6 +220,13 @@ class MainWindow(QMainWindow):
         self.reduce_check.setToolTip("O modelo gera em 4x e o app reduz para 1080p com qualidade (lanczos).")
         self.reduce_check.toggled.connect(self._on_ai_setting_changed)
         lay.addWidget(self.reduce_check)
+
+        self.fps60_check = QCheckBox("Aumentar para 60 fps (RIFE)")
+        self.fps60_check.setToolTip(
+            "Interpola quadros com IA (RIFE, na GPU) para a saída ter 60 fps. "
+            "Vale para vídeos com menos de 60 fps; o encode final fica mais demorado.")
+        self.fps60_check.toggled.connect(self._on_ai_setting_changed)
+        lay.addWidget(self.fps60_check)
 
         self.output_label = QLabel("Abra um vídeo para ver a saída.")
         self.output_label.setObjectName("accent")
@@ -381,7 +390,7 @@ class MainWindow(QMainWindow):
 
         status_row = QHBoxLayout()
         status_row.setSpacing(10)
-        self.status_label = QLabel("Abra um vídeo para começar.")
+        self.status_label = QLabel(f"{APP_NAME} v{__version__} — abra um vídeo para começar.")
         self.status_label.setObjectName("muted")
         self.status_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.progress_bar = QProgressBar()
@@ -488,7 +497,7 @@ class MainWindow(QMainWindow):
             processor=proc, model=model, scale=scale,
             reduce_1080=bool(self.reduce_check.isChecked() and proc != "libplacebo"),
             codec=codec, preset=preset, quality=int(self.quality_slider.value()),
-            realcugan_noise=noise,
+            realcugan_noise=noise, fps60=bool(self.fps60_check.isChecked()),
         )
 
     def _on_ai_setting_changed(self, *_args) -> None:
@@ -533,7 +542,7 @@ class MainWindow(QMainWindow):
         self.preview_slider.blockSignals(False)
         self._update_preview_controls()
 
-        self.setWindowTitle(f"{os.path.basename(info.path)} — {APP_NAME}")
+        self.setWindowTitle(f"{os.path.basename(info.path)} — {APP_NAME} v{__version__}")
         self.file_name.setText(os.path.basename(info.path))
         self.file_name.setToolTip(info.path)
         audio = f"áudio {info.audio_codec.upper()}" if info.has_audio else "sem áudio"
@@ -570,6 +579,11 @@ class MainWindow(QMainWindow):
             text = f"Saída: {w}×{h}  (IA {settings.scale}× → redução para 1080p)"
         else:
             text = f"Saída: {w}×{h}  ({self.media.width}×{self.media.height} · {settings.scale}×)"
+        if settings.fps60:
+            if fps60_active(self.media.fps, settings.fps60):
+                text += f" · {TARGET_FPS} fps (interpolado)"
+            else:
+                text += f" · fonte já tem {self.media.fps:.0f} fps"
         self.output_label.setText(text)
         bits = [b for b in (model.note, model.speed_hint) if b]
         self.note_label.setText("  ·  ".join(bits))
@@ -732,7 +746,8 @@ class MainWindow(QMainWindow):
         self.prev_pane.set_overlay("", visible=False)
         w, h = target_dimensions(self.media.width, self.media.height, settings.processor,
                                  settings.scale, settings.reduce_1080)
-        self.prev_pane.set_info(f"{w}×{h} · {format_clock(r_out - r_in)}")
+        fps_txt = f" · {TARGET_FPS} fps" if fps60_active(self.media.fps, settings.fps60) else ""
+        self.prev_pane.set_info(f"{w}×{h}{fps_txt} · {format_clock(r_out - r_in)}")
         if from_cache:
             self._set_status("Pré-visualização carregada do cache. Pressione ▶ para comparar lado a lado.")
         else:
@@ -863,7 +878,7 @@ class MainWindow(QMainWindow):
         if ext not in (".mp4", ".mkv", ".mov"):
             ext = ".mp4"
         default_dir = os.path.dirname(self.media.path)
-        default_name = f"{Path(self.media.path).stem}_lumina_{h}p{ext}"
+        default_name = f"{Path(self.media.path).stem}_lumina_v{__version__}_{h}p{ext}"
         path, _ = QFileDialog.getSaveFileName(
             self, "Exportar vídeo", os.path.join(default_dir, default_name),
             "MP4 (*.mp4);;Matroska (*.mkv)")

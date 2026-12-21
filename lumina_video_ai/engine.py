@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from collections import deque
 from dataclasses import asdict, dataclass
@@ -20,11 +21,18 @@ from pathlib import Path
 from PySide6.QtCore import QThread, Signal
 
 from .media import MediaInfo, child_env, find_tool
-from .models import get_model, needs_second_pass, target_dimensions
+from .models import (
+    RIFE_MODEL, TARGET_FPS, fps60_active, get_model, needs_second_pass, rife_multiplier,
+    target_dimensions,
+)
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 FRAME_RE = re.compile(r"frame=(\d+)/(\d+)")
+FPS_RE = re.compile(r"fps=([0-9]+(?:\.[0-9]+)?)")
 FFPROGRESS_RE = re.compile(r"out_time_us=(\d+)")
+# Approximate RIFE interpolation speed on the reference GPU (output frames per second),
+# used only for the time estimate shown before a job starts.
+RIFE_REFERENCE_FPS = 30.0
 
 
 class CancelledError(Exception):
@@ -133,6 +141,7 @@ class RenderSettings:
     preset: str
     quality: int
     realcugan_noise: int = 1
+    fps60: bool = False
 
     def key(self) -> dict:
         return asdict(self)
@@ -145,6 +154,7 @@ class RenderSettings:
             "scale": self.scale,
             "reduce_1080": self.reduce_1080,
             "realcugan_noise": self.realcugan_noise,
+            "fps60": self.fps60,
         }
 
 
@@ -175,7 +185,10 @@ def estimate_seconds(media: MediaInfo, settings: RenderSettings, duration_ms: in
     if not fps:
         return None
     frames = max(1.0, duration_ms / 1000.0 * media.fps)
-    return frames / fps + 3.0
+    seconds = frames / fps + 3.0
+    if fps60_active(media.fps, settings.fps60):
+        seconds += frames * rife_multiplier(media.fps) / RIFE_REFERENCE_FPS
+    return seconds
 
 
 def _encoder_args_ffmpeg(settings: RenderSettings) -> list[str]:
@@ -212,6 +225,20 @@ def _processor_args(settings: RenderSettings, media: MediaInfo) -> list[str]:
     elif settings.processor == "realcugan":
         args += ["--realcugan-model", settings.model, "-n", str(settings.realcugan_noise)]
     return args
+
+
+def _final_video_filter(media: MediaInfo, settings: RenderSettings, w: int, h: int) -> str:
+    """FFmpeg filter for the final encode: Lanczos scale plus optional 60 fps output.
+
+    RIFE does not emit the (mul - 1) frames interpolated after the last source frame, so the
+    last frame is held for that missing time before forcing the exact 60 fps rate.
+    """
+    vf = f"scale={w}:{h}:flags=lanczos"
+    if fps60_active(media.fps, settings.fps60):
+        mul = rife_multiplier(media.fps)
+        missing_s = (mul - 1) / (mul * media.fps)
+        vf += f",tpad=stop_mode=clone:stop_duration={missing_s:.6f},fps={TARGET_FPS}"
+    return vf
 
 
 class RenderJob(QThread):
@@ -266,10 +293,15 @@ class RenderJob(QThread):
 
     def _run(self, cmd: list[str], on_line=None) -> None:
         self._lines.clear()
+        env = child_env()
+        if self.engine.bundled and cmd and cmd[0] == self.engine.binary and self.engine.models_dir:
+            # libvideo2x resolves its models as $APPDIR/usr/share/video2x/models. Inside the AppImage the
+            # engine lives under usr/share/lumina/engine, so point APPDIR to the engine root.
+            env["APPDIR"] = str(Path(self.engine.models_dir).parents[3])
         try:
             proc = subprocess.Popen(
                 cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT, start_new_session=True, env=child_env(),
+                stderr=subprocess.STDOUT, start_new_session=True, env=env,
             )
         except OSError as exc:
             raise RuntimeError(f"Não foi possível executar {cmd[0]}: {exc}") from exc
@@ -327,28 +359,90 @@ class RenderJob(QThread):
                     break
             raise RuntimeError(detail or f"O processo falhou (código {rc}).")
 
-    def _ffmpeg_handler(self, expected_ms: float, base: float, span: float, label: str):
+    def _ffmpeg_handler(self, expected_ms: float, base: float, span: float, label: str,
+                        out_fps: float = 0):
         expected_us = max(1.0, float(expected_ms) * 1000.0)
+        samples: deque[tuple[float, float]] = deque()
 
         def handler(line: str) -> None:
             match = FFPROGRESS_RE.search(line)
-            if match:
-                done = int(match.group(1)) / expected_us
-                self._emit(base + span * min(1.0, done), label)
+            if not match:
+                return
+            out_us = int(match.group(1))
+            done = out_us / expected_us
+            text = label
+            if out_fps > 0:
+                now = time.monotonic()
+                frames = out_us / 1_000_000.0 * out_fps
+                samples.append((now, frames))
+                while len(samples) > 2 and now - samples[0][0] > 3.0:
+                    samples.popleft()
+                fps = None
+                if len(samples) >= 2:
+                    dt = samples[-1][0] - samples[0][0]
+                    df = samples[-1][1] - samples[0][1]
+                    if dt >= 0.2 and df > 0:
+                        fps = df / dt
+                if fps:
+                    text = f"{label} {fps:.1f}".replace(".", ",") + " fps"
+            self._emit(base + span * min(1.0, done), text)
 
         return handler
 
     def _v2x_handler(self, base: float, span: float, label: str, total_hint: float = 0):
+        samples: deque[tuple[float, int]] = deque()
+        reported = {"fps": None}
+
         def handler(line: str) -> None:
             match = FRAME_RE.search(line)
-            if match:
-                done_frames, total_frames = int(match.group(1)), int(match.group(2))
-                if total_frames <= 0:
-                    total_frames = int(total_hint) or 1
-                frac = min(1.0, done_frames / total_frames)
-                self._emit(base + span * frac, f"{label} {done_frames}/{total_frames} quadros")
+            if not match:
+                return
+            done_frames, total_frames = int(match.group(1)), int(match.group(2))
+            if total_frames <= 0:
+                total_frames = int(total_hint) or 1
+            now = time.monotonic()
+            fps_match = FPS_RE.search(line)
+            if fps_match and done_frames > 1:
+                try:
+                    value = float(fps_match.group(1))
+                    if 0 < value < 10000:
+                        reported["fps"] = value
+                except ValueError:
+                    pass
+            samples.append((now, done_frames))
+            while len(samples) > 2 and now - samples[0][0] > 5.0:
+                samples.popleft()
+            fps = None
+            if len(samples) >= 2:
+                dt = samples[-1][0] - samples[0][0]
+                df = samples[-1][1] - samples[0][1]
+                if dt >= 0.8 and df > 0:
+                    fps = df / dt
+            if not fps:
+                fps = reported["fps"]
+            text = f"{label} {done_frames}/{total_frames} quadros"
+            if fps:
+                text += " · " + f"{fps:.1f}".replace(".", ",") + " fps"
+            frac = min(1.0, done_frames / total_frames)
+            self._emit(base + span * frac, text)
 
         return handler
+
+    def _rife_stage(self, src: Path, dst: Path, media: MediaInfo, total_frames: int,
+                    base: float, span: float, preview: bool) -> None:
+        """Interpolate frames with RIFE (GPU) so the output reaches at least 60 fps."""
+        mul = rife_multiplier(media.fps)
+        enc = ("preset=ultrafast", "crf=14") if preview else ("preset=veryfast", "crf=5")
+        cmd = [
+            self.engine.binary, "-i", str(src), "-o", str(dst), "-p", "rife",
+            "-m", str(mul), "--rife-model", RIFE_MODEL,
+            "-c", "libx264", "-e", enc[0], "-e", enc[1],
+            "--pix-fmt", "yuv420p", "--no-copy-streams", "--log-level", "error",
+        ]
+        label = f"Interpolando para {TARGET_FPS} fps…"
+        self._run(cmd, self._v2x_handler(base, span, label, total_frames * mul))
+        if not dst.is_file():
+            raise RuntimeError("O motor não gerou o vídeo interpolado (RIFE).")
 
     # ------------------------------------------------------------------
     def run(self) -> None:  # noqa: D401
@@ -408,36 +502,47 @@ class RenderJob(QThread):
         if not snippet.is_file():
             raise RuntimeError("Falha ao recortar o trecho do vídeo.")
 
-        second = needs_second_pass(settings.processor, settings.reduce_1080)
+        interp = fps60_active(media.fps, settings.fps60)
+        second = needs_second_pass(settings.processor, settings.reduce_1080) or interp
         v2x_out = (tmpdir / "mid.mp4") if second else work
         self._emit(6, "Carregando o modelo de IA…")
         v2x_cmd = [self.engine.binary, "-i", str(snippet), "-o", str(v2x_out)]
         v2x_cmd += _processor_args(settings, media)
         v2x_cmd += ["-c", "libx264", "-e", "preset=ultrafast", "-e", "crf=14",
                     "--pix-fmt", "yuv420p", "--no-copy-streams", "--log-level", "error"]
-        span = 89 if second else 94
+        if interp:
+            # B-frames delay frames in the decoded stream; RIFE must see every source frame.
+            v2x_cmd += ["--max-b-frames", "0"]
+        ai_span = 62 if interp else (89 if second else 94)
         total_frames = max(1, int(round(dur_ms / 1000.0 * media.fps)))
-        self._run(v2x_cmd, self._v2x_handler(6, span, "Pré-visualizando…", total_frames))
+        self._run(v2x_cmd, self._v2x_handler(6, ai_span, "Pré-visualizando…", total_frames))
         if not v2x_out.is_file():
             raise RuntimeError("O motor não gerou a pré-visualização.")
 
         if second:
+            final_src = v2x_out
+            if interp:
+                mid60 = tmpdir / "mid60.mp4"
+                self._rife_stage(v2x_out, mid60, media, total_frames, 6 + ai_span, 24, preview=True)
+                final_src = mid60
             w, h = target_dimensions(media.width, media.height, settings.processor,
                                      settings.scale, settings.reduce_1080)
             self._emit(95, "Redimensionando para a resolução final…")
             fin = [
                 ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-                "-i", str(v2x_out), "-vf", f"scale={w}:{h}:flags=lanczos",
+                "-i", str(final_src), "-vf", _final_video_filter(media, settings, w, h),
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
                 "-pix_fmt", "yuv420p", "-an",
-                "-progress", "pipe:1", "-nostats", str(work),
+                "-stats_period", "0.25", "-progress", "pipe:1", "-nostats", str(work),
             ]
-            self._run(fin, self._ffmpeg_handler(dur_ms, 95, 5, "Finalizando a pré-visualização…"))
+            out_fps = float(TARGET_FPS) if interp else media.fps
+            self._run(fin, self._ffmpeg_handler(dur_ms, 95, 5, "Finalizando a pré-visualização…", out_fps))
 
     def _render_export(self, tmpdir: Path, work: Path) -> None:
         ffmpeg = find_tool("ffmpeg")
         settings, media = self.settings, self.media
-        second = needs_second_pass(settings.processor, settings.reduce_1080)
+        interp = fps60_active(media.fps, settings.fps60)
+        second = needs_second_pass(settings.processor, settings.reduce_1080) or interp
         total_frames = max(1, int(round(media.duration_ms / 1000.0 * media.fps)))
 
         if not second:
@@ -457,24 +562,35 @@ class RenderJob(QThread):
         v2x_cmd += _processor_args(settings, media)
         v2x_cmd += ["-c", "libx264", "-e", "preset=veryfast", "-e", "crf=5",
                     "--pix-fmt", "yuv420p", "--no-copy-streams", "--log-level", "error"]
-        self._run(v2x_cmd, self._v2x_handler(1, 90, "Ampliando com IA…", total_frames))
+        if interp:
+            # B-frames delay frames in the decoded stream; RIFE must see every source frame.
+            v2x_cmd += ["--max-b-frames", "0"]
+        ai_span = 69 if interp else 90
+        self._run(v2x_cmd, self._v2x_handler(1, ai_span, "Ampliando com IA…", total_frames))
         if not mid.is_file():
             raise RuntimeError("O motor não gerou o vídeo intermediário.")
+
+        final_src = mid
+        if interp:
+            mid60 = tmpdir / "mid60.mp4"
+            self._rife_stage(mid, mid60, media, total_frames, 1 + ai_span, 19, preview=False)
+            final_src = mid60
 
         w, h = target_dimensions(media.width, media.height, settings.processor,
                                  settings.scale, settings.reduce_1080)
         self._emit(92, "Codificando na resolução final…")
         cmd = [
             ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-            "-i", str(mid), "-i", media.path,
+            "-i", str(final_src), "-i", media.path,
             "-map", "0:v:0", "-map", "1:a?",
-            "-vf", f"scale={w}:{h}:flags=lanczos",
+            "-vf", _final_video_filter(media, settings, w, h),
         ]
         cmd += _encoder_args_ffmpeg(settings)
         cmd += ["-c:a", "copy"]
         if work.suffix.lower() == ".mp4":
             cmd += ["-movflags", "+faststart"]
-        cmd += ["-progress", "pipe:1", "-nostats", str(work)]
-        self._run(cmd, self._ffmpeg_handler(media.duration_ms, 92, 8, "Codificando na resolução final…"))
+        cmd += ["-stats_period", "0.25", "-progress", "pipe:1", "-nostats", str(work)]
+        out_fps = float(TARGET_FPS) if interp else media.fps
+        self._run(cmd, self._ffmpeg_handler(media.duration_ms, 92, 8, "Codificando na resolução final…", out_fps))
         if not work.is_file():
             raise RuntimeError("O FFmpeg não gerou o arquivo final.")
