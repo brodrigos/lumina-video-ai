@@ -1,0 +1,6 @@
+#!/bin/sh
+# AppRun entry point for the Lumina Video AI AppImage.
+HERE="$(dirname "$(readlink -f "$0")")"
+export LUMINA_APPIMAGE_DIR="$HERE"
+export PATH="$HERE/usr/bin:$PATH"
+exec "$HERE/usr/lib/lumina-video-ai/lumina-video-ai" "$@"
