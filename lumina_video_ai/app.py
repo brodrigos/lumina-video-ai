@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QProcess, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
     QMainWindow, QMessageBox, QProgressBar, QProgressDialog, QPushButton,
@@ -78,17 +78,16 @@ class MainWindow(QMainWindow):
         self._range_out = 0
         self._preview_shown = False
         self._preview_range: tuple[int, int] | None = None
-        self._preview_ai_key: dict | None = None
         self.update_worker: UpdateCheckWorker | None = None
         self.dl_worker: UpdateDownloadWorker | None = None
         self._manual_update = False
         self._dl_asset: dict | None = None
         self._dl_release: dict | None = None
         self._dl_dialog: QProgressDialog | None = None
+        self._pending_update: tuple[str, dict] | None = None
         self._buttons: list[QPushButton] = []
 
         self._build_ui()
-        self._build_shortcuts()
         self._populate_initial()
 
     # ================================================================== UI
@@ -394,11 +393,6 @@ class MainWindow(QMainWindow):
         label.setObjectName("fieldLabel")
         return label
 
-    def _build_shortcuts(self) -> None:
-        QShortcut(QKeySequence(Qt.Key.Key_Space), self, activated=self._toggle_play)
-        QShortcut(QKeySequence(Qt.Key.Key_I), self, activated=self._mark_in)
-        QShortcut(QKeySequence(Qt.Key.Key_O), self, activated=self._mark_out)
-
     # ============================================================ settings
     def _populate_initial(self) -> None:
         for proc in PROCESSORS:
@@ -500,7 +494,6 @@ class MainWindow(QMainWindow):
         self.media = info
         self._preview_shown = False
         self._preview_range = None
-        self._preview_ai_key = None
         self.controller.set_media(info.path, info.duration_ms)
 
         duration = info.duration_ms
@@ -643,7 +636,6 @@ class MainWindow(QMainWindow):
         self.controller.clear_preview()
         self._preview_shown = False
         self._preview_range = None
-        self._preview_ai_key = None
         self.prev_pane.set_info("")
         self.prev_pane.set_overlay(title, sub, "✦", True)
 
@@ -674,7 +666,6 @@ class MainWindow(QMainWindow):
                        from_cache: bool) -> None:
         self._preview_shown = True
         self._preview_range = (r_in, r_out)
-        self._preview_ai_key = settings.ai_key()
         self.controller.set_preview(str(path), r_in)
         self.prev_pane.set_overlay("", visible=False)
         w, h = target_dimensions(self.media.width, self.media.height, settings.processor,
@@ -745,26 +736,26 @@ class MainWindow(QMainWindow):
             settings = self.current_settings()
         self._finish_job()
         if mode == "preview":
-            if self.media is None:
-                return
-            r_in, r_out = settings_range
-            if self.timeline.range() == (r_in, r_out):
-                self._apply_preview(Path(path), r_in, r_out, settings, from_cache=False)
-            else:
-                self._set_status("Pré-visualização pronta, mas o trecho foi alterado. Gere novamente.")
-                self.prev_pane.set_overlay("Trecho alterado", "Gere uma nova pré-visualização.", "✦", True)
-            return
-        self._set_status(f"Exportação concluída: {path}")
-        box = QMessageBox(self)
-        box.setWindowTitle(APP_NAME)
-        box.setIcon(QMessageBox.Icon.Information)
-        box.setText("Exportação concluída")
-        box.setInformativeText(path)
-        open_btn = box.addButton("Abrir pasta", QMessageBox.ButtonRole.ActionRole)
-        box.addButton("OK", QMessageBox.ButtonRole.AcceptRole)
-        box.exec()
-        if box.clickedButton() is open_btn:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
+            if self.media is not None:
+                r_in, r_out = settings_range
+                if self.timeline.range() == (r_in, r_out):
+                    self._apply_preview(Path(path), r_in, r_out, settings, from_cache=False)
+                else:
+                    self._set_status("Pré-visualização pronta, mas o trecho foi alterado. Gere novamente.")
+                    self.prev_pane.set_overlay("Trecho alterado", "Gere uma nova pré-visualização.", "✦", True)
+        else:
+            self._set_status(f"Exportação concluída: {path}")
+            box = QMessageBox(self)
+            box.setWindowTitle(APP_NAME)
+            box.setIcon(QMessageBox.Icon.Information)
+            box.setText("Exportação concluída")
+            box.setInformativeText(path)
+            open_btn = box.addButton("Abrir pasta", QMessageBox.ButtonRole.ActionRole)
+            box.addButton("OK", QMessageBox.ButtonRole.AcceptRole)
+            box.exec()
+            if box.clickedButton() is open_btn:
+                QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
+        self._offer_pending_update()
 
     def _on_job_failed(self, message: str) -> None:
         mode = self.job_mode
@@ -777,6 +768,7 @@ class MainWindow(QMainWindow):
                     "Pré-visualização",
                     "Selecione um trecho e clique em “Pré-visualizar trecho”.",
                     "✦", True)
+            self._offer_pending_update()
             return
         self._set_status("A tarefa falhou.")
         if mode == "preview":
@@ -786,6 +778,7 @@ class MainWindow(QMainWindow):
             last = (message.strip().splitlines() or ["Erro desconhecido"])[-1]
             self.prev_pane.set_overlay("Falha na pré-visualização", last[:180], "⚠", True)
         QMessageBox.warning(self, "Falha na tarefa", message.strip() or "Erro desconhecido.")
+        self._offer_pending_update()
 
     def _cancel_job(self) -> None:
         if self.job is not None:
@@ -928,17 +921,15 @@ class MainWindow(QMainWindow):
         worker.done.connect(on_done)
         worker.error.connect(on_error)
         dialog.canceled.connect(worker.cancel)
+        worker.finished.connect(worker.deleteLater)
         worker.start()
         dialog.show()
 
     def _clear_download(self) -> None:
-        worker = self.dl_worker
         self.dl_worker = None
         self._dl_dialog = None
         self._dl_asset = None
         self._dl_release = None
-        if worker is not None:
-            worker.deleteLater()
 
     def _on_download_done(self, path: str) -> None:
         asset = self._dl_asset or {}
@@ -947,26 +938,88 @@ class MainWindow(QMainWindow):
         try:
             if not verify_asset(path, asset, release):
                 raise RuntimeError("O arquivo baixado não passou na verificação de integridade (SHA-256).")
-            target = os.environ.get("APPIMAGE")
-            if not target or not os.path.isfile(target):
-                QDesktopServices.openUrl(QUrl.fromLocalFile(path))
-                return
-            if self.job is not None:
-                QMessageBox.information(
-                    self, "Atualização",
-                    "A atualização foi baixada. Aguarde a tarefa em andamento terminar e verifique novamente.")
-                return
-            apply_update(path, target)
-            QMessageBox.information(
-                self, "Atualização instalada",
-                f"A versão {release.get('tag_name', 'nova')} foi instalada. O aplicativo será reiniciado agora.")
-            self.controller.shutdown()
-            QProcess.startDetached(target, [])
-            QApplication.quit()
         except Exception as exc:
+            try:
+                Path(path).unlink(missing_ok=True)
+            except OSError:
+                pass
             QMessageBox.warning(self, "Atualização", f"Não foi possível aplicar a atualização:\n{exc}")
+            return
+        target = os.environ.get("APPIMAGE")
+        if not target or not os.path.isfile(target):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+            return
+        if self.job is not None:
+            self._pending_update = (path, release)
+            self._set_status("Atualização baixada. Ela será oferecida quando a tarefa em andamento terminar.")
+            QMessageBox.information(
+                self, "Atualização",
+                "A atualização foi baixada. Quando a tarefa em andamento terminar, o app vai perguntar se deseja instalar e reiniciar.")
+            return
+        self._install_downloaded(path, release)
+
+    def _install_downloaded(self, path: str, release: dict) -> None:
+        target = os.environ.get("APPIMAGE")
+        try:
+            if not target or not os.path.isfile(target):
+                raise RuntimeError("Arquivo do AppImage atual não encontrado.")
+            apply_update(path, target)
+        except Exception as exc:
+            try:
+                Path(path).unlink(missing_ok=True)
+            except OSError:
+                pass
+            QMessageBox.warning(self, "Atualização", f"Não foi possível aplicar a atualização:\n{exc}")
+            return
+        QMessageBox.information(
+            self, "Atualização instalada",
+            f"A versão {str(release.get('tag_name') or 'nova')} foi instalada. O aplicativo será reiniciado agora.")
+        self.controller.shutdown()
+        QProcess.startDetached(target, [])
+        QApplication.quit()
+
+    def _offer_pending_update(self) -> None:
+        if self._pending_update is None or self.job is not None:
+            return
+        path, release = self._pending_update
+        self._pending_update = None
+        if not os.path.isfile(path):
+            return
+        tag = str(release.get("tag_name") or "nova")
+        answer = QMessageBox.question(
+            self, "Atualização",
+            f"A atualização para a versão {tag} já foi baixada. Instalar e reiniciar o aplicativo agora?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self._install_downloaded(path, release)
+        else:
+            try:
+                Path(path).unlink(missing_ok=True)
+            except OSError:
+                pass
+            self._set_status("Atualização baixada descartada. Verifique novamente quando quiser instalar.")
 
     # ============================================================== events
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        # Handled here (not as QShortcut) so focused widgets such as a combo box or button keep
+        # receiving their own keys (Space opens the combo, activates the button, and so on).
+        key = event.key()
+        if key == Qt.Key.Key_Space:
+            self._toggle_play()
+            event.accept()
+            return
+        if key == Qt.Key.Key_I:
+            self._mark_in()
+            event.accept()
+            return
+        if key == Qt.Key.Key_O:
+            self._mark_out()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
     def dragEnterEvent(self, event) -> None:  # noqa: N802
         if event.mimeData().hasUrls():
             for url in event.mimeData().urls():
@@ -996,6 +1049,11 @@ class MainWindow(QMainWindow):
                 return
             self.job.cancel()
             self.job.wait(4000)
+        if self._pending_update is not None:
+            try:
+                Path(self._pending_update[0]).unlink(missing_ok=True)
+            except OSError:
+                pass
         self.controller.shutdown()
         event.accept()
 
