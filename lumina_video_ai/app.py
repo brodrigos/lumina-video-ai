@@ -40,6 +40,13 @@ VIDEO_EXTENSIONS = (
     ".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".ts", ".m2ts", ".mpg", ".mpeg", ".wmv", ".flv",
 )
 
+SAMPLE_SECONDS: tuple[int, ...] = (5, 10, 15, 30)
+SAMPLE_DEFAULT_SECONDS = 5
+PREVIEW_HELP = (
+    "Posicione a barra deslizante no tempo desejado, escolha a duração da amostra "
+    "(5, 10, 15 ou 30 s) e clique em “Pré-visualizar trecho”."
+)
+
 
 def resource_path(relative: str) -> Path:
     candidates: list[Path] = []
@@ -74,8 +81,7 @@ class MainWindow(QMainWindow):
         self.job_mode: str | None = None
         self._job_range = (0, 0)
         self._job_t0 = 0.0
-        self._range_in = 0
-        self._range_out = 0
+        self._preview_start = 0
         self._preview_shown = False
         self._preview_range: tuple[int, int] | None = None
         self.update_worker: UpdateCheckWorker | None = None
@@ -296,10 +302,7 @@ class MainWindow(QMainWindow):
         self.prev_pane = VideoPane("PRÉ-VISUALIZAÇÃO", accent=True)
         self.orig_pane.set_overlay(
             "Abra um vídeo", "Arraste e solte um arquivo de vídeo aqui ou use “Abrir vídeo…”.", "▶", True)
-        self.prev_pane.set_overlay(
-            "Pré-visualização",
-            "Selecione um trecho na linha do tempo e clique em “Pré-visualizar trecho” para comparar o antes e o depois lado a lado.",
-            "✦", True)
+        self.prev_pane.set_overlay("Pré-visualização", PREVIEW_HELP, "✦", True)
         panes_row.addWidget(self.orig_pane, 1)
         panes_row.addWidget(self.prev_pane, 1)
         main_layout.addLayout(panes_row, 1)
@@ -313,9 +316,28 @@ class MainWindow(QMainWindow):
 
         self.timeline = TimelineWidget()
         self.timeline.seekRequested.connect(self._on_seek)
-        self.timeline.rangeChanged.connect(self._on_range_changed)
-        self.timeline.rangeEditFinished.connect(self._on_range_finished)
         panel_layout.addWidget(self.timeline)
+
+        # ---- preview position slider
+        position_row = QHBoxLayout()
+        position_row.setSpacing(10)
+        self.position_label = QLabel("Posição no vídeo")
+        self.position_label.setObjectName("fieldLabel")
+        self.preview_slider = QSlider(Qt.Orientation.Horizontal)
+        self.preview_slider.setObjectName("previewSlider")
+        self.preview_slider.setRange(0, 0)
+        self.preview_slider.setSingleStep(100)
+        self.preview_slider.setPageStep(1000)
+        self.preview_slider.setEnabled(False)
+        self.preview_slider.setToolTip("Arraste para escolher o tempo de início do preview")
+        self.preview_slider.valueChanged.connect(self._on_preview_slider_changed)
+        self.preview_start_label = QLabel("00:00")
+        self.preview_start_label.setObjectName("timeLabel")
+        self.preview_start_label.setMinimumWidth(52)
+        position_row.addWidget(self.position_label)
+        position_row.addWidget(self.preview_slider, 1)
+        position_row.addWidget(self.preview_start_label)
+        panel_layout.addLayout(position_row)
 
         controls = QHBoxLayout()
         controls.setSpacing(8)
@@ -332,17 +354,22 @@ class MainWindow(QMainWindow):
         controls.addWidget(self.time_label)
         controls.addSpacing(8)
 
-        self.in_btn = self._track_button(QPushButton("Marcar início (I)"))
-        self.in_btn.setToolTip("Define o início do trecho na posição atual")
-        self.in_btn.clicked.connect(self._mark_in)
-        self.out_btn = self._track_button(QPushButton("Marcar fim (O)"))
-        self.out_btn.setToolTip("Define o fim do trecho na posição atual")
-        self.out_btn.clicked.connect(self._mark_out)
-        self.in_btn.setEnabled(False)
-        self.out_btn.setEnabled(False)
-        controls.addWidget(self.in_btn)
-        controls.addWidget(self.out_btn)
         controls.addStretch(1)
+        sample_label = QLabel("Amostra:")
+        sample_label.setObjectName("fieldLabel")
+        self.sample_combo = QComboBox()
+        self.sample_combo.setFixedWidth(84)
+        for secs in SAMPLE_SECONDS:
+            self.sample_combo.addItem(f"{secs} s", secs)
+        self.sample_combo.setCurrentIndex(SAMPLE_SECONDS.index(SAMPLE_DEFAULT_SECONDS))
+        self.sample_combo.setToolTip("Duração do trecho a processar no preview")
+        self.sample_combo.currentIndexChanged.connect(self._on_sample_changed)
+        self.preview_range_label = QLabel("")
+        self.preview_range_label.setObjectName("hint")
+        controls.addWidget(sample_label)
+        controls.addWidget(self.sample_combo)
+        controls.addWidget(self.preview_range_label)
+        controls.addSpacing(8)
         self.preview_btn = self._track_button(QPushButton("Pré-visualizar trecho"))
         self.preview_btn.setObjectName("accentBtn")
         self.preview_btn.setEnabled(False)
@@ -497,13 +524,14 @@ class MainWindow(QMainWindow):
         self.controller.set_media(info.path, info.duration_ms)
 
         duration = info.duration_ms
-        r_in = 0
-        r_out = min(duration, 3000) if duration > 3500 else duration
-        self._range_in, self._range_out = r_in, r_out
+        self._preview_start = 0
         self.timeline.set_duration(duration)
-        self.timeline.set_range(r_in, r_out)
         self.timeline.set_playhead(0)
-        self.controller.set_range(r_in, r_out)
+        self.preview_slider.blockSignals(True)
+        self.preview_slider.setRange(0, 0)
+        self.preview_slider.setValue(0)
+        self.preview_slider.blockSignals(False)
+        self._update_preview_controls()
 
         self.setWindowTitle(f"{os.path.basename(info.path)} — {APP_NAME}")
         self.file_name.setText(os.path.basename(info.path))
@@ -516,20 +544,16 @@ class MainWindow(QMainWindow):
         self.orig_pane.set_info(f"{info.width}×{info.height} · {info.fps:.3g} fps")
         self.orig_pane.set_overlay("", visible=False)
         self.prev_pane.set_info("")
-        self.prev_pane.set_overlay(
-            "Pré-visualização",
-            "Selecione um trecho na linha do tempo e clique em “Pré-visualizar trecho” para comparar o antes e o depois lado a lado.",
-            "✦", True)
+        self.prev_pane.set_overlay("Pré-visualização", PREVIEW_HELP, "✦", True)
         self.play_btn.setEnabled(True)
         self.preview_btn.setEnabled(bool(self.engine))
         self.export_btn.setEnabled(bool(self.engine))
-        self.in_btn.setEnabled(True)
-        self.out_btn.setEnabled(True)
+        self.preview_slider.setEnabled(True)
         self._update_time_label(0)
-        self._update_output_info()
+        start, end = self._preview_window()
         self._set_status(
-            f"Vídeo carregado. Trecho selecionado: {format_clock(r_in)} – {format_clock(r_out)}. "
-            "Clique em “Pré-visualizar trecho”."
+            f"Vídeo carregado. Preview: {format_clock(start)} – {format_clock(end)}. "
+            "Posicione a barra deslizante e clique em “Pré-visualizar trecho”."
         )
 
     def _update_output_info(self) -> None:
@@ -549,7 +573,8 @@ class MainWindow(QMainWindow):
         self.output_label.setText(text)
         bits = [b for b in (model.note, model.speed_hint) if b]
         self.note_label.setText("  ·  ".join(bits))
-        rng = max(0, self._range_out - self._range_in)
+        w_start, w_end = self._preview_window()
+        rng = max(0, w_end - w_start)
         est = estimate_seconds(self.media, settings, rng) if rng > 0 else None
         if est is not None:
             secs_txt = f"{rng / 1000:.1f}".replace(".", ",")
@@ -581,52 +606,89 @@ class MainWindow(QMainWindow):
         self.timeline.set_playhead(ms)
         self._update_time_label(ms)
 
+    def _sample_ms(self) -> int:
+        secs = self.sample_combo.currentData()
+        return (int(secs) if secs is not None else SAMPLE_DEFAULT_SECONDS) * 1000
+
+    def _max_start(self) -> int:
+        if not self.media:
+            return 0
+        return max(0, self.media.duration_ms - self._sample_ms())
+
+    @staticmethod
+    def _range_summary(start: int, end: int) -> str:
+        secs = f"{(end - start) / 1000.0:.1f}".replace(".", ",")
+        return f"{format_clock(start)} – {format_clock(end)} ({secs} s)"
+
+    def _preview_window(self) -> tuple[int, int]:
+        if not self.media:
+            return 0, 0
+        duration = self.media.duration_ms
+        sample = self._sample_ms()
+        start = max(0, min(self._preview_start, self._max_start()))
+        end = min(duration, start + sample)
+        if end - start < 100:
+            end = min(duration, start + 100)
+        return start, end
+
+    def _update_preview_controls(self) -> None:
+        if not self.media:
+            return
+        max_start = self._max_start()
+        if self.preview_slider.maximum() != max_start:
+            self.preview_slider.blockSignals(True)
+            self.preview_slider.setRange(0, max_start)
+            self.preview_slider.setValue(min(self._preview_start, max_start))
+            self.preview_slider.blockSignals(False)
+        start, end = self._preview_window()
+        self._preview_start = start
+        self.timeline.set_window(start, end)
+        self.preview_start_label.setText(format_clock(start))
+        self.preview_range_label.setText(f"Trecho: {self._range_summary(start, end)}")
+        self.controller.set_range(start, end)
+        self._update_output_info()
+        if self._preview_shown and self._preview_range != (start, end):
+            self._invalidate_preview("Trecho alterado", "Gere uma nova pré-visualização para este trecho.")
+
+    def _on_preview_slider_changed(self, value: int) -> None:
+        if not self.media:
+            return
+        self.controller.pause()
+        self._preview_start = max(0, int(value))
+        self._update_preview_controls()
+        self.controller.seek(self._preview_start)
+        start, end = self._preview_window()
+        self._set_status(
+            f"Preview: {self._range_summary(start, end)}. "
+            "Pressione ▶ para assistir ou clique em “Pré-visualizar trecho”."
+        )
+
+    def _on_sample_changed(self, *_args) -> None:
+        if not self.media:
+            return
+        old_start = self._preview_start
+        self._update_preview_controls()
+        start, end = self._preview_window()
+        if start != old_start:
+            # The window moved back to fit the new sample: follow its start.
+            self.controller.pause()
+            self.controller.seek(start)
+        self._set_status(f"Preview: {self._range_summary(start, end)}.")
+
     def _on_seek(self, ms: int) -> None:
         if not self.media:
             return
-        self.controller.seek(ms)
-        self._update_time_label(ms)
-
-    def _mark_in(self) -> None:
-        if not self.media or self.job is not None:
-            return
-        in_ms, out_ms = self.timeline.range()
-        new_in = min(self.timeline.playhead(), out_ms - 100)
-        if new_in < 0:
-            new_in = 0
-        self.timeline.set_range(new_in, out_ms)
-        self._on_range_changed(new_in, out_ms)
-        self._on_range_finished(new_in, out_ms)
-
-    def _mark_out(self) -> None:
-        if not self.media or self.job is not None:
-            return
-        in_ms, out_ms = self.timeline.range()
-        new_out = max(self.timeline.playhead(), in_ms + 100)
-        if new_out > self.media.duration_ms:
-            new_out = self.media.duration_ms
-        self.timeline.set_range(in_ms, new_out)
-        self._on_range_changed(in_ms, new_out)
-        self._on_range_finished(in_ms, new_out)
-
-    def _on_range_changed(self, in_ms: int, out_ms: int) -> None:
-        self._range_in, self._range_out = in_ms, out_ms
-        if self.media:
-            self.controller.set_range(in_ms, out_ms)
-        self._update_output_info()
-        if self._preview_shown and self._preview_range != (in_ms, out_ms):
-            self._invalidate_preview("Trecho alterado", "Gere uma nova pré-visualização para este trecho.")
-
-    def _on_range_finished(self, in_ms: int, out_ms: int) -> None:
-        if not self.media:
-            return
-        self._range_in, self._range_out = in_ms, out_ms
-        seconds = max(0.0, (out_ms - in_ms) / 1000.0)
-        seconds_txt = f"{seconds:.1f}".replace(".", ",")
-        self._set_status(
-            f"Trecho selecionado: {format_clock(in_ms)} – {format_clock(out_ms)} ({seconds_txt} s)."
-        )
-        self._update_output_info()
+        ms = max(0, min(int(ms), self.media.duration_ms))
+        value = min(ms, self.preview_slider.maximum())
+        if value != self.preview_slider.value():
+            self.preview_slider.setValue(value)  # updates the window and seeks to the new start
+            if ms > value:
+                # Clicked in the last sample-length of the video: keep the clicked frame.
+                self.controller.seek(ms)
+                self._update_time_label(ms)
+        else:
+            self.controller.seek(ms)
+            self._update_time_label(ms)
 
     def _invalidate_preview(self, title: str = "Ajustes alterados",
                             sub: str = "Gere uma nova pré-visualização para ver o resultado.") -> None:
@@ -647,9 +709,9 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, APP_NAME, "O motor Video2X não foi encontrado.")
             return
         self.controller.pause()
-        r_in, r_out = self.timeline.range()
+        r_in, r_out = self._preview_window()
         if r_out - r_in < 100:
-            QMessageBox.information(self, APP_NAME, "Selecione um trecho de pelo menos 0,1 s.")
+            QMessageBox.information(self, APP_NAME, "O trecho de preview precisa ter pelo menos 0,1 s.")
             return
         settings = self.current_settings()
         cache = preview_cache_path(self.media, r_in, r_out, settings, self.engine)
@@ -702,8 +764,8 @@ class MainWindow(QMainWindow):
     def _set_busy_ui(self, busy: bool) -> None:
         self.sidebar_content.setEnabled(not busy)
         self.timeline.setEnabled(not busy)
-        self.in_btn.setEnabled(not busy and self.media is not None)
-        self.out_btn.setEnabled(not busy and self.media is not None)
+        self.preview_slider.setEnabled(not busy and self.media is not None)
+        self.sample_combo.setEnabled(not busy)
         self.preview_btn.setEnabled(not busy and self.media is not None and self.engine is not None)
         self.export_btn.setEnabled(not busy and self.media is not None and self.engine is not None)
         self.open_btn.setEnabled(not busy)
@@ -738,7 +800,7 @@ class MainWindow(QMainWindow):
         if mode == "preview":
             if self.media is not None:
                 r_in, r_out = settings_range
-                if self.timeline.range() == (r_in, r_out):
+                if self._preview_window() == (r_in, r_out):
                     self._apply_preview(Path(path), r_in, r_out, settings, from_cache=False)
                 else:
                     self._set_status("Pré-visualização pronta, mas o trecho foi alterado. Gere novamente.")
@@ -762,17 +824,18 @@ class MainWindow(QMainWindow):
         self._finish_job()
         if message == "cancelado":
             self._set_status("Tarefa cancelada.")
-            if mode == "preview" and not self._preview_shown:
-                self.prev_pane.set_info("")
-                self.prev_pane.set_overlay(
-                    "Pré-visualização",
-                    "Selecione um trecho e clique em “Pré-visualizar trecho”.",
-                    "✦", True)
+            if mode == "preview":
+                if self._preview_shown:
+                    self.prev_pane.set_overlay("", visible=False)
+                else:
+                    self.prev_pane.set_info("")
+                    self.prev_pane.set_overlay("Pré-visualização", PREVIEW_HELP, "✦", True)
             self._offer_pending_update()
             return
         self._set_status("A tarefa falhou.")
         if mode == "preview":
             self._preview_shown = False
+            self._preview_range = None
             self.controller.clear_preview()
             self.prev_pane.set_info("")
             last = (message.strip().splitlines() or ["Erro desconhecido"])[-1]
@@ -1005,17 +1068,8 @@ class MainWindow(QMainWindow):
     def keyPressEvent(self, event) -> None:  # noqa: N802
         # Handled here (not as QShortcut) so focused widgets such as a combo box or button keep
         # receiving their own keys (Space opens the combo, activates the button, and so on).
-        key = event.key()
-        if key == Qt.Key.Key_Space:
+        if event.key() == Qt.Key.Key_Space:
             self._toggle_play()
-            event.accept()
-            return
-        if key == Qt.Key.Key_I:
-            self._mark_in()
-            event.accept()
-            return
-        if key == Qt.Key.Key_O:
-            self._mark_out()
             event.accept()
             return
         super().keyPressEvent(event)

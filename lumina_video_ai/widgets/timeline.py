@@ -1,4 +1,4 @@
-"""Interactive timeline with in/out range selection and a playhead."""
+"""Timeline with the preview window highlight and a playhead (click or drag to seek)."""
 
 from __future__ import annotations
 
@@ -11,10 +11,7 @@ from ..media import format_clock
 
 class TimelineWidget(QWidget):
     seekRequested = Signal(int)
-    rangeChanged = Signal(int, int)
-    rangeEditFinished = Signal(int, int)
 
-    GAP_MS = 100
     MARGIN = 18
     HEIGHT = 72
 
@@ -26,38 +23,31 @@ class TimelineWidget(QWidget):
         self.setMouseTracking(True)
         self.setCursor(Qt.PointingHandCursor)
         self._duration = 0
-        self._in = 0
-        self._out = 0
+        self._window_start = 0
+        self._window_end = 0
         self._playhead = 0
-        self._drag: str | None = None
+        self._dragging = False
 
     # ------------------------------------------------------------------ API
     def set_duration(self, ms: int) -> None:
         self._duration = max(0, int(ms))
-        self._in = min(self._in, self._duration)
-        self._out = min(self._out, self._duration)
+        self._window_start = min(self._window_start, self._duration)
+        self._window_end = min(self._window_end, self._duration)
         self._playhead = min(self._playhead, self._duration)
         self.update()
 
-    def set_range(self, start_ms: int, end_ms: int) -> None:
+    def set_window(self, start_ms: int, end_ms: int) -> None:
         if self._duration <= 0:
-            self._in, self._out = 0, 0
-            self.update()
-            return
-        start = max(0, min(int(start_ms), self._duration - self.GAP_MS))
-        end = max(start + self.GAP_MS, min(int(end_ms), self._duration))
-        self._in, self._out = start, end
+            self._window_start, self._window_end = 0, 0
+        else:
+            start = max(0, min(int(start_ms), self._duration))
+            end = max(start, min(int(end_ms), self._duration))
+            self._window_start, self._window_end = start, end
         self.update()
 
     def set_playhead(self, ms: int) -> None:
         self._playhead = max(0, min(int(ms), self._duration)) if self._duration else 0
         self.update()
-
-    def range(self) -> tuple[int, int]:
-        return self._in, self._out
-
-    def playhead(self) -> int:
-        return self._playhead
 
     # ------------------------------------------------------------- geometry
     def _track_rect(self) -> QRectF:
@@ -115,29 +105,20 @@ class TimelineWidget(QWidget):
             painter.end()
             return
 
-        x_in = self._x_from_ms(self._in)
-        x_out = self._x_from_ms(self._out)
+        x_start = self._x_from_ms(self._window_start)
+        x_end = self._x_from_ms(self._window_end)
         x_play = self._x_from_ms(self._playhead)
 
         painter.setBrush(QColor(5, 9, 18, 140))
         painter.drawRoundedRect(track, radius, radius)
 
-        gradient = QLinearGradient(x_in, 0, x_out, 0)
-        gradient.setColorAt(0.0, QColor("#8b5cf6"))
-        gradient.setColorAt(1.0, QColor("#22d3ee"))
-        painter.setBrush(QBrush(gradient))
-        selection = QRectF(x_in, track.top(), max(4.0, x_out - x_in), track.height())
-        painter.drawRoundedRect(selection, radius, radius)
-
-        for x, which in ((x_in, "in"), (x_out, "out")):
-            active = self._drag == which
-            handle = QRectF(x - 5.5, track.top() - 8, 11, track.height() + 16)
-            painter.setBrush(QColor("#ffffff") if active else QColor("#f1f5f9"))
-            painter.setPen(QPen(QColor("#a78bfa" if active else "#8b5cf6"), 2))
-            painter.drawRoundedRect(handle, 5, 5)
-            painter.setPen(QPen(QColor("#64748b"), 1.4))
-            cx = handle.center().x()
-            painter.drawLine(QPointF(cx, handle.top() + 7), QPointF(cx, handle.top() + 15))
+        if self._window_end > self._window_start:
+            gradient = QLinearGradient(x_start, 0, x_end, 0)
+            gradient.setColorAt(0.0, QColor("#8b5cf6"))
+            gradient.setColorAt(1.0, QColor("#22d3ee"))
+            painter.setBrush(QBrush(gradient))
+            selection = QRectF(x_start, track.top(), max(4.0, x_end - x_start), track.height())
+            painter.drawRoundedRect(selection, radius, radius)
 
         painter.setPen(QPen(QColor("#ffffff"), 2))
         painter.drawLine(QPointF(x_play, track.top() - 12), QPointF(x_play, track.bottom() + 8))
@@ -147,70 +128,24 @@ class TimelineWidget(QWidget):
         painter.end()
 
     # ---------------------------------------------------------------- mouse
-    def _hit_test(self, pos) -> str | None:
-        if self._duration <= 0:
-            return None
-        x = pos.x()
-        x_in = self._x_from_ms(self._in)
-        x_out = self._x_from_ms(self._out)
-        if abs(x - x_in) <= 9:
-            return "in"
-        if abs(x - x_out) <= 9:
-            return "out"
-        if self._track_rect().adjusted(-6, -14, 6, 14).contains(pos) or abs(x - self._x_from_ms(self._playhead)) <= 7:
-            return "playhead"
-        return None
-
     def mousePressEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.LeftButton:
-            mode = self._hit_test(event.position())
-            if mode:
-                self._drag = mode
-                if mode == "playhead":
-                    self._apply_playhead(self._ms_from_x(event.position().x()))
-                else:
-                    self._apply_handle(mode, self._ms_from_x(event.position().x()))
+        if event.button() == Qt.LeftButton and self._duration > 0:
+            self._dragging = True
+            self._apply_position(self._ms_from_x(event.position().x()))
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
-        if self._drag and self._duration > 0:
-            ms = self._ms_from_x(event.position().x())
-            if self._drag == "playhead":
-                self._apply_playhead(ms)
-            else:
-                self._apply_handle(self._drag, ms)
-        else:
-            mode = self._hit_test(event.position())
-            if mode in ("in", "out"):
-                self.setCursor(Qt.SizeHorCursor)
-            elif mode == "playhead":
-                self.setCursor(Qt.PointingHandCursor)
-            else:
-                self.setCursor(Qt.ArrowCursor)
+        if self._dragging and self._duration > 0:
+            self._apply_position(self._ms_from_x(event.position().x()))
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.LeftButton and self._drag:
-            self._drag = None
-            self.rangeEditFinished.emit(self._in, self._out)
-            self.update()
+        if event.button() == Qt.LeftButton and self._dragging:
+            self._dragging = False
         super().mouseReleaseEvent(event)
 
-    def _apply_playhead(self, ms: int) -> None:
-        self._playhead = max(0, min(ms, self._duration))
+    def _apply_position(self, ms: int) -> None:
+        ms = max(0, min(int(ms), self._duration))
+        self._playhead = ms
         self.update()
-        self.seekRequested.emit(self._playhead)
-
-    def _apply_handle(self, which: str, ms: int) -> None:
-        if which == "in":
-            new_in = max(0, min(ms, self._out - self.GAP_MS))
-            if new_in != self._in:
-                self._in = new_in
-                self.update()
-                self.rangeChanged.emit(self._in, self._out)
-        else:
-            new_out = max(self._in + self.GAP_MS, min(ms, self._duration))
-            if new_out != self._out:
-                self._out = new_out
-                self.update()
-                self.rangeChanged.emit(self._in, self._out)
+        self.seekRequested.emit(ms)
