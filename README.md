@@ -56,6 +56,7 @@ Valores de referência (RTX 3070 Ti, entrada 480×360): Real-ESRGAN Plus ≈ 1,7
 ```bash
 ./Lumina-Video-AI-x86_64.AppImage --version
 ./Lumina-Video-AI-x86_64.AppImage --check-updates
+./Lumina-Video-AI-x86_64.AppImage --list-codecs
 ```
 
 ## Compilar do código
