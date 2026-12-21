@@ -15,7 +15,7 @@ Interface gráfica para Linux que melhora e amplia vídeos com IA usando o motor
 - **Codificação:** H.264 (x264), H.265 (x265), AV1 (SVT-AV1), H.264/H.265 NVENC (detectados automaticamente).
 - **Velocidade em fps:** durante o preview e a exportação, o andamento mostra quantos quadros por segundo (fps) estão sendo processados, além do tempo restante.
 - **Saída em 60 fps:** a opção **Aumentar para 60 fps (RIFE)** interpola os quadros com IA na GPU (para vídeos com menos de 60 fps); o encode final deixa a saída em 60 fps exatos.
-- **Versão visível:** a versão do app aparece no cabeçalho, no título da janela e no nome do arquivo exportado (ex.: `meu_video_lumina_v1.4.0_1080p.mp4`).
+- **Versão visível:** a versão do app aparece no cabeçalho, no título da janela e no nome do arquivo exportado (ex.: `meu_video_lumina_v1.5.0_1080p.mp4`).
 - **Atualização automática:** o AppImage verifica as releases no GitHub, baixa a nova versão, confere o SHA-256, troca o próprio arquivo (com backup `.old`) e reinicia.
 - **Atalhos:** `Espaço` reproduz/pausa. Também aceita arrastar e soltar vídeos.
 
@@ -42,7 +42,7 @@ As próximas versões chegam pelo botão **Atualizações** (ou automaticamente 
 2. Escolha o motor, o modelo e a escala no painel lateral (passe o mouse nos campos para ver a explicação). Veja a resolução de saída logo abaixo. Se quiser, marque **Aumentar para 60 fps (RIFE)** e ajuste o RIFE.
 3. Arraste a barra **Posição no vídeo** até o ponto desejado e escolha a **Amostra** (5, 10, 15 ou 30 s). O trecho do preview aparece destacado na linha do tempo. Clique em **Pré-visualizar trecho**.
 4. Pressione ▶ para comparar o original e a pré-visualização lado a lado. O andamento mostra os fps e o tempo restante (também dá para pausar e retomar o preview).
-5. Clique em **Exportar vídeo** (pede o nome do arquivo, adiciona o job à fila e inicia) ou em **Adicionar à fila** / **Adicionar vídeos…** para montar uma fila de vários jobs. O nome do arquivo gerado inclui a versão do app (ex.: `meu_video_lumina_v1.4.0_1080p.mp4`).
+5. Clique em **Exportar vídeo** (pede o nome do arquivo, adiciona o job à fila e inicia) ou em **Adicionar à fila** / **Adicionar vídeos…** para montar uma fila de vários jobs. O nome do arquivo gerado inclui a versão do app (ex.: `meu_video_lumina_v1.5.0_1080p.mp4`).
 
 ### Fila, pausa e retomada
 
