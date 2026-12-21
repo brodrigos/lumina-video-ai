@@ -94,7 +94,7 @@ echo "==> Baixando o modelo Real-ESRGAN general v3…"
 for file in realesr-generalv3-x4.param realesr-generalv3-x4.bin; do
     curl -fL --retry 3 -o "$GEN_DIR/$file" "$GEN_BASE/$file"
 done
-( cd "$GEN_DIR" && printf '%s  %s\n' \
+( cd "$GEN_DIR" && printf '%s\n' \
     "c39f063276971559c79dfdcb2586430191d5c1e7cd005f35a50e6305f74560a0  realesr-generalv3-x4.param" \
     "bfdfaebf0b26be9442faa30b8cec617fe04a808ae2aa3616ece85b92d81ae0ce  realesr-generalv3-x4.bin" \
     | sha256sum -c - )
@@ -108,7 +108,7 @@ for file in realesr-openproteus-x2.param realesr-openproteus-x2.bin; do
         cp "$ROOT/packaging/models/openproteus/$file" "$GEN_DIR/$file"
     fi
 done
-( cd "$GEN_DIR" && printf '%s  %s\n' \
+( cd "$GEN_DIR" && printf '%s\n' \
     "deaab71954f0955937ae8394fa3b84ad1941b90bc7eb6eb8b44bfc4e54b7c2ae  realesr-openproteus-x2.param" \
     "8ee9563c6f94f4fe153aefce7a7b16d1bcb8ab19eb2ac4708e921bbcbb29a920  realesr-openproteus-x2.bin" \
     | sha256sum -c - )
