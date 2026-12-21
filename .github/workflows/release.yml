@@ -2,7 +2,6 @@ name: Build AppImage
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -51,7 +50,7 @@ jobs:
           chmod +x "$HOME"/.cache/lumina-tools/*.AppImage
 
       - name: Compilar o AppImage
-        run: bash packaging/build_appimage.sh 2>&1 | tee /tmp/build_out.txt
+        run: bash packaging/build_appimage.sh
 
       - name: Teste rápido da versão
         run: |
@@ -70,30 +69,3 @@ jobs:
             gh release create "$TAG" --title "Lumina Video AI ${VERSION}" --generate-notes
           fi
           gh release upload "$TAG" dist/Lumina-Video-AI-x86_64.AppImage dist/Lumina-Video-AI-x86_64.AppImage.sha256 --clobber
-
-      - name: Diagnóstico em caso de falha
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          {
-            echo "=== saida do build ==="
-            tail -n 60 /tmp/build_out.txt 2>/dev/null || echo "(ausente)"
-            echo "=== teste rapido ==="
-            ( cd /tmp/appimg-test 2>/dev/null && QT_QPA_PLATFORM=offscreen ./squashfs-root/AppRun --version 2>&1 | tail -n 25 ) || echo "(sem appimg-test)"
-            echo "=== pyinstaller.log ==="
-            tail -n 60 build/pyinstaller.log 2>/dev/null || echo "(ausente)"
-            echo "=== appimagetool.log ==="
-            tail -n 30 build/appimagetool.log 2>/dev/null || echo "(ausente)"
-            echo "=== ls dist ==="
-            ls -la dist 2>/dev/null || true
-          } > /tmp/diag.txt
-          B64="$(base64 -w0 /tmp/diag.txt)"
-          SHA="$(gh api "repos/${{ github.repository }}/contents/ci-diagnostic.txt" --jq .sha 2>/dev/null || true)"
-          if [ -n "$SHA" ]; then
-            gh api -X PUT "repos/${{ github.repository }}/contents/ci-diagnostic.txt" \
-              -f message="ci: diagnostico do build" -f content="$B64" -f branch=main -f sha="$SHA" >/dev/null
-          else
-            gh api -X PUT "repos/${{ github.repository }}/contents/ci-diagnostic.txt" \
-              -f message="ci: diagnostico do build" -f content="$B64" -f branch=main >/dev/null
-          fi
