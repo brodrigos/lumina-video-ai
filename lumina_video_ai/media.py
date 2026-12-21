@@ -39,27 +39,45 @@ def find_tool(name: str) -> str:
 
 
 def child_env() -> dict[str, str]:
-    """Environment for external tools (ffmpeg, ffprobe, video2x).
+    """Environment for external programs (ffmpeg, ffprobe, video2x, xdg-open, desktop apps).
 
-    PyInstaller points LD_LIBRARY_PATH to its bundled libraries (FFmpeg from Qt Multimedia).
-    System ffmpeg/ffprobe then load those mismatched libraries and fail with symbol errors.
-    Restore the original value saved by PyInstaller (LD_LIBRARY_PATH_ORIG) for child processes.
+    PyInstaller points LD_LIBRARY_PATH to its bundled libraries (FFmpeg from Qt Multimedia,
+    libstdc++ and others). System programs then load those mismatched libraries and fail with
+    symbol errors. Restore the original value saved by PyInstaller (LD_LIBRARY_PATH_ORIG) and
+    drop bundled _internal entries (this also covers a restart launched by an older AppImage
+    process). Outside the frozen app the environment is returned unchanged.
     """
     env = dict(os.environ)
     orig = env.pop("LD_LIBRARY_PATH_ORIG", None)
     if orig is not None:
-        parts = [p for p in orig.split(":") if p]
-        if parts:
-            env["LD_LIBRARY_PATH"] = ":".join(parts)
-        else:
-            env.pop("LD_LIBRARY_PATH", None)
+        base = orig
     elif getattr(sys, "frozen", False):
-        parts = [p for p in env.get("LD_LIBRARY_PATH", "").split(":") if p and not p.endswith("_internal")]
-        if parts:
-            env["LD_LIBRARY_PATH"] = ":".join(parts)
-        else:
-            env.pop("LD_LIBRARY_PATH", None)
+        base = env.get("LD_LIBRARY_PATH", "")
+    else:
+        return env
+    parts = [p for p in base.split(":") if p and not p.rstrip("/").endswith("_internal")]
+    if parts:
+        env["LD_LIBRARY_PATH"] = ":".join(parts)
+    else:
+        env.pop("LD_LIBRARY_PATH", None)
     return env
+
+
+def launch_detached(program: str, *args: str) -> bool:
+    """Start a program detached from this app, with a clean environment."""
+    try:
+        subprocess.Popen(
+            [program, *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, start_new_session=True, env=child_env(),
+        )
+        return True
+    except Exception:
+        return False
+
+
+def open_external(target: str) -> bool:
+    """Open a URL or local path with the desktop's default handler (clean environment)."""
+    return launch_detached("xdg-open", target)
 
 
 def _parse_rate(rate: str | None) -> float:
