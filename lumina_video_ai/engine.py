@@ -257,6 +257,44 @@ def _encoder_args_video2x(settings: RenderSettings) -> list[str]:
     return ["-c", codec, "-e", f"preset={preset}", "-e", f"crf={quality}"]
 
 
+# Models bundled under their own names, mapped to the Video2X 6.4.0 name that loads them:
+# model key -> (Video2X model name, scale, bundled file stem, display name)
+_MODEL_ALIASES = {
+    "realesr-generalv3": ("realesrgan-plus", 4, "realesr-generalv3-x4", "General v3"),
+    "realesr-openproteus": ("realesr-animevideov3", 2, "realesr-openproteus-x2", "OpenProteus"),
+}
+
+
+def model_alias_workdir(engine: EngineInfo, model_key: str) -> Path:
+    """Directory that exposes a bundled model under a Real-ESRGAN name accepted by Video2X 6.4.0.
+
+    Video2X 6.4.0 accepts only fixed Real-ESRGAN model names, but it loads model files from
+    the current directory first. Symlinks in this folder map its accepted names to the
+    model files bundled with the engine (General v3, OpenProteus).
+    """
+    alias, scale, stem, label = _MODEL_ALIASES[model_key]
+    if not engine.models_dir:
+        raise RuntimeError(f"O motor Video2X não tem a pasta de modelos necessária para o {label}.")
+    source = Path(engine.models_dir) / "realesrgan"
+    param = source / f"{stem}.param"
+    weights = source / f"{stem}.bin"
+    if not (param.is_file() and weights.is_file()):
+        raise RuntimeError(f"Os arquivos do modelo {label} não estão instalados neste motor Video2X.")
+    links = app_cache_dir() / "aliases" / "models" / "realesrgan"
+    links.mkdir(parents=True, exist_ok=True)
+    for src, name in ((param, f"{alias}-x{scale}.param"), (weights, f"{alias}-x{scale}.bin")):
+        dest = links / name
+        try:
+            if dest.is_symlink() and dest.resolve() == src.resolve():
+                continue
+            if dest.exists() or dest.is_symlink():
+                dest.unlink()
+            dest.symlink_to(src)
+        except OSError:
+            shutil.copy2(src, dest)
+    return links.parents[1]
+
+
 def _processor_args(settings: RenderSettings, media: MediaInfo) -> list[str]:
     args = ["-p", settings.processor]
     if settings.processor == "libplacebo":
@@ -265,7 +303,8 @@ def _processor_args(settings: RenderSettings, media: MediaInfo) -> list[str]:
         return args + ["--libplacebo-shader", settings.model, "-w", str(w), "-h", str(h)]
     args += ["-s", str(settings.scale)]
     if settings.processor == "realesrgan":
-        args += ["--realesrgan-model", settings.model]
+        alias = _MODEL_ALIASES.get(settings.model)
+        args += ["--realesrgan-model", alias[0] if alias else settings.model]
     elif settings.processor == "realcugan":
         args += [
             "--realcugan-model", settings.model,
@@ -410,10 +449,14 @@ class RenderJob(QThread):
             # libvideo2x resolves its models as $APPDIR/usr/share/video2x/models. Inside the AppImage the
             # engine lives under usr/share/lumina/engine, so point APPDIR to the engine root.
             env["APPDIR"] = str(Path(self.engine.models_dir).parents[3])
+        cwd = None
+        if (cmd and cmd[0] == self.engine.binary and self.settings.processor == "realesrgan"
+                and self.settings.model in _MODEL_ALIASES):
+            cwd = str(model_alias_workdir(self.engine, self.settings.model))
         try:
             proc = subprocess.Popen(
                 cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT, start_new_session=True, env=env,
+                stderr=subprocess.STDOUT, start_new_session=True, env=env, cwd=cwd,
             )
         except OSError as exc:
             raise RuntimeError(f"Não foi possível executar {cmd[0]}: {exc}") from exc

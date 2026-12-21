@@ -74,7 +74,7 @@ TIP_MODEL = (
 TIP_SCALE = (
     "Escala\n"
     "Fator de ampliação da imagem (2×, 3× ou 4×). O modelo limita as escalas disponíveis: "
-    "Real-ESRGAN Plus só aceita 4×; Anime Video v3 e Anime4K aceitam 2×, 3× e 4×. "
+    "Real-ESRGAN Plus, Plus Anime e General v3 só aceitam 4×; OpenProteus só aceita 2×; Anime Video v3 e Anime4K aceitam 2×, 3× e 4×. "
     "Com “Reduzir para 1080p” marcado, a escala é usada na IA e o app reduz depois."
 )
 TIP_NOISE = (
@@ -1181,7 +1181,8 @@ class MainWindow(QMainWindow):
         ]
         if bottleneck == "ia":
             lines.append("A IA domina o tempo. Para acelerar, use um modelo mais leve "
-                         "(Anime Video v3 ou Anime4K), reduza a escala ou desligue os 60 fps.")
+                         "(OpenProteus ou General v3 para live-action, Anime Video v3 ou Anime4K), "
+                         "reduza a escala ou desligue os 60 fps.")
         elif bottleneck == "codificacao":
             lines.append(f"A codificação está segurando. {encoder_tip}")
         elif bottleneck == "misto":

@@ -86,6 +86,35 @@ for model in realesrgan realcugan libplacebo; do
     cp -a "$ENGINE/usr/share/video2x/models/$model" \
           "$APPDIR/usr/share/lumina/engine/usr/share/video2x/models/"
 done
+# Real-ESRGAN general v3 entrou no Video2X depois do 6.4.0. O motor 6.4.0 carrega esses arquivos
+# quando eles têm o nome "realesrgan-plus-x4"; o app monta esse apelido em tempo de execução.
+GEN_DIR="$APPDIR/usr/share/lumina/engine/usr/share/video2x/models/realesrgan"
+GEN_BASE="https://raw.githubusercontent.com/k4yt3x/video2x/afa37f9e58ec86d032321831b96c76ffbfdb383e/models/realesrgan"
+echo "==> Baixando o modelo Real-ESRGAN general v3…"
+for file in realesr-generalv3-x4.param realesr-generalv3-x4.bin; do
+    curl -fL --retry 3 -o "$GEN_DIR/$file" "$GEN_BASE/$file"
+done
+( cd "$GEN_DIR" && printf '%s  %s\n' \
+    "c39f063276971559c79dfdcb2586430191d5c1e7cd005f35a50e6305f74560a0  realesr-generalv3-x4.param" \
+    "bfdfaebf0b26be9442faa30b8cec617fe04a808ae2aa3616ece85b92d81ae0ce  realesr-generalv3-x4.bin" \
+    | sha256sum -c - )
+# OpenProteus 2×: modelo compacto de live-action convertido para ncnn pelo projeto. O Video2X 6.4.0
+# não aceita esse nome: o app o carrega como "realesr-animevideov3" em 2× (apelido em tempo de execução).
+# URL fixa no commit que contém os arquivos convertidos; sem rede, usa a cópia do repositório.
+OPEN_BASE="${LUMINA_OPENPROTEUS_BASE:-https://raw.githubusercontent.com/brodrigos/lumina-video-ai/2eff3a30671005d585390de745f4f2af086035c8/packaging/models/openproteus}"
+echo "==> Obtendo o modelo OpenProteus 2× (ncnn)…"
+for file in realesr-openproteus-x2.param realesr-openproteus-x2.bin; do
+    if ! curl -fsSL --retry 2 -o "$GEN_DIR/$file" "$OPEN_BASE/$file"; then
+        cp "$ROOT/packaging/models/openproteus/$file" "$GEN_DIR/$file"
+    fi
+done
+( cd "$GEN_DIR" && printf '%s  %s\n' \
+    "deaab71954f0955937ae8394fa3b84ad1941b90bc7eb6eb8b44bfc4e54b7c2ae  realesr-openproteus-x2.param" \
+    "8ee9563c6f94f4fe153aefce7a7b16d1bcb8ab19eb2ac4708e921bbcbb29a920  realesr-openproteus-x2.bin" \
+    | sha256sum -c - )
+mkdir -p "$APPDIR/usr/share/lumina/engine/usr/share/licenses"
+cp "$ROOT/packaging/models/openproteus/NOTICE.md" \
+   "$APPDIR/usr/share/lumina/engine/usr/share/licenses/OpenProteus-CC-BY-NC-4.0.md"
 mkdir -p "$APPDIR/usr/share/lumina/engine/usr/share/video2x/models/rife"
 for rife in rife-v4.6 rife-v4.25 rife-v4.26; do
     if [ -d "$ENGINE/usr/share/video2x/models/rife/$rife" ]; then

@@ -59,6 +59,20 @@ PROCESSORS: tuple[ProcessorSpec, ...] = (
                 calibrated_fps=1.7,
             ),
             ModelSpec(
+                key="realesr-generalv3",
+                label="General v3 — Live-action (rápido)",
+                scales=(4,),
+                note="Para filmes e séries. Modelo leve: bem mais rápido que o Plus, com menos recuperação de detalhe. Só funciona em 4x.",
+                speed_hint="≈ 3–8× mais rápido que o Plus (estimado)",
+            ),
+            ModelSpec(
+                key="realesr-openproteus",
+                label="OpenProteus — Live-action (2×, muito rápido)",
+                scales=(2,),
+                note="Para filmes e séries em HD limpo. Modelo compacto: muito rápido, mas só amplia 2×. Para chegar a 1080p a partir de fontes menores, use “Reduzir para 1080p”.",
+                speed_hint="≈ 10–15× mais rápido que o Plus (estimado)",
+            ),
+            ModelSpec(
                 key="realesrgan-plus-anime",
                 label="Plus Anime (anime, 4x)",
                 scales=(4,),
@@ -237,8 +251,17 @@ def model_param_summary(processor_key: str, model_key: str) -> str:
     if processor_key == "realesrgan":
         model = get_model(processor_key, model_key)
         scales = "/".join(f"{s}×" for s in model.scales)
+        aliases = {
+            "realesr-generalv3": ("realesrgan-plus",
+                                 " (os arquivos do General v3 são carregados no lugar do Plus, "
+                                 "por limitação do Video2X 6.4.0)"),
+            "realesr-openproteus": ("realesr-animevideov3",
+                                   " (os arquivos do OpenProteus são carregados no lugar do Anime Video v3 2×, "
+                                   "por limitação do Video2X 6.4.0)"),
+        }
+        name, extra = aliases.get(model.key, (model.key, ""))
         return (
-            f"Parâmetros Video2X: --realesrgan-model {model.key} e escala {scales}. "
+            f"Parâmetros Video2X: --realesrgan-model {name}{extra} e escala {scales}. "
             "Não há ajuste de ruído nem de shader neste modelo."
         )
     if processor_key == "realcugan":
