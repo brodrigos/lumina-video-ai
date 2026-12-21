@@ -67,6 +67,13 @@ QSlider::sub-page:horizontal { background: qlineargradient(x1:0, y1:0, x2:1, y2:
     border-radius: 2px; }
 QSlider::handle:horizontal { width: 16px; height: 16px; margin: -6px 0; border-radius: 8px;
     background: #f8fafc; border: 2px solid #8b5cf6; }
+QSlider#previewSlider::groove:horizontal { height: 8px; background: #1c2740; border-radius: 4px; }
+QSlider#previewSlider::sub-page:horizontal { height: 8px; border-radius: 4px;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #7c3aed, stop:1 #22d3ee); }
+QSlider#previewSlider::handle:horizontal { width: 22px; height: 22px; margin: -8px 0; border-radius: 11px;
+    background: #f8fafc; border: 3px solid #8b5cf6; }
+QSlider#previewSlider::handle:horizontal:hover { border-color: #a78bfa; }
+QSlider#previewSlider:disabled::handle:horizontal { background: #334155; border-color: #1c2740; }
 QFrame#videoPane { background-color: #060913; border: 1px solid #1b2640; border-radius: 12px; }
 QLabel#paneChip { background-color: #131c31; color: #a5b4cf; border: 1px solid #24324f;
     border-radius: 8px; padding: 3px 10px; font-size: 8pt; font-weight: 700; }

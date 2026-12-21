@@ -4,7 +4,7 @@ Interface gráfica para Linux que melhora e amplia vídeos com IA usando o motor
 
 ## Recursos
 
-- **Pré-visualização de um trecho:** selecione início e fim na linha do tempo e processe apenas esse pedaço. O resultado fica em cache e muda sozinho quando você altera o modelo, a escala ou o trecho.
+- **Pré-visualização de um trecho:** arraste a barra deslizante até o tempo desejado e escolha o tamanho da amostra — 5, 10, 15 ou 30 segundos. O resultado fica em cache e muda sozinho quando você altera o modelo, a escala ou o trecho.
 - **Original × pré-visualização ao mesmo tempo:** os dois vídeos tocam sincronizados, em loop no trecho, com o áudio do original.
 - **Painel lateral com os parâmetros:** motor, modelo, escala, redução de ruído, saída, codec, preset e qualidade.
 - **Modelos:** Real-ESRGAN (Plus live-action, Plus Anime, Anime Video v3), Real-CUGAN (SE, Pro, No-Denoise) e Anime4K v4 (libplacebo).
@@ -12,7 +12,7 @@ Interface gráfica para Linux que melhora e amplia vídeos com IA usando o motor
 - **Saída 1080p:** amplia com IA e reduz para 1080p com Lanczos em alta qualidade; mantém o áudio original.
 - **Codificação:** H.264 (x264), H.265 (x265), AV1 (SVT-AV1), H.264/H.265 NVENC (detectados automaticamente).
 - **Atualização automática:** o AppImage verifica as releases no GitHub, baixa a nova versão, confere o SHA-256, troca o próprio arquivo (com backup `.old`) e reinicia.
-- **Atalhos:** `Espaço` reproduz/pausa, `I` marca o início, `O` marca o fim. Também aceita arrastar e soltar vídeos.
+- **Atalhos:** `Espaço` reproduz/pausa. Também aceita arrastar e soltar vídeos.
 
 ## Requisitos
 
@@ -35,7 +35,7 @@ As próximas versões chegam pelo botão **Atualizações** (ou automaticamente 
 
 1. Abra um vídeo (botão **Abrir vídeo…** ou arraste para a janela).
 2. Escolha o motor, o modelo e a escala no painel lateral. Veja a resolução de saída logo abaixo.
-3. Ajuste o trecho na linha do tempo (arraste as alças ou use `I`/`O`) e clique em **Pré-visualizar trecho**.
+3. Arraste a barra **Posição no vídeo** até o ponto desejado e escolha a **Amostra** (5, 10, 15 ou 30 s). O trecho do preview aparece destacado na linha do tempo. Clique em **Pré-visualizar trecho**.
 4. Pressione ▶ para comparar o original e a pré-visualização lado a lado.
 5. Clique em **Exportar vídeo** para processar o arquivo inteiro com o codec escolhido.
 
