@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 
 from .models import CODECS, CodecSpec
@@ -36,6 +38,30 @@ def find_tool(name: str) -> str:
     return path
 
 
+def child_env() -> dict[str, str]:
+    """Environment for external tools (ffmpeg, ffprobe, video2x).
+
+    PyInstaller points LD_LIBRARY_PATH to its bundled libraries (FFmpeg from Qt Multimedia).
+    System ffmpeg/ffprobe then load those mismatched libraries and fail with symbol errors.
+    Restore the original value saved by PyInstaller (LD_LIBRARY_PATH_ORIG) for child processes.
+    """
+    env = dict(os.environ)
+    orig = env.pop("LD_LIBRARY_PATH_ORIG", None)
+    if orig is not None:
+        parts = [p for p in orig.split(":") if p]
+        if parts:
+            env["LD_LIBRARY_PATH"] = ":".join(parts)
+        else:
+            env.pop("LD_LIBRARY_PATH", None)
+    elif getattr(sys, "frozen", False):
+        parts = [p for p in env.get("LD_LIBRARY_PATH", "").split(":") if p and not p.endswith("_internal")]
+        if parts:
+            env["LD_LIBRARY_PATH"] = ":".join(parts)
+        else:
+            env.pop("LD_LIBRARY_PATH", None)
+    return env
+
+
 def _parse_rate(rate: str | None) -> float:
     if not rate:
         return 0.0
@@ -60,7 +86,7 @@ def ffprobe_media(path: str) -> MediaInfo:
         "-show_format", "-show_streams", path,
     ]
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=child_env())
     except Exception as exc:
         raise MediaError(f"Não foi possível ler o vídeo: {exc}") from exc
     if res.returncode != 0:
@@ -110,7 +136,6 @@ def ffprobe_media(path: str) -> MediaInfo:
         raise MediaError("Não foi possível obter a duração do vídeo.")
 
     try:
-        import os
         size_bytes = os.path.getsize(path)
     except OSError:
         size_bytes = 0
@@ -144,7 +169,8 @@ def detect_codecs() -> list[CodecSpec]:
         _cached_codecs = [CODECS[0]]
         return _cached_codecs
     try:
-        res = subprocess.run([ffmpeg, "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=20)
+        res = subprocess.run([ffmpeg, "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=20,
+                             env=child_env())
         listing = res.stdout or ""
     except Exception:
         listing = ""
@@ -158,7 +184,7 @@ def detect_codecs() -> list[CodecSpec]:
                     [ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi",
                      "-i", "color=c=black:s=320x240:d=0.2:r=25", "-c:v", codec.key,
                      "-preset", codec.presets[0], "-f", "null", "-"],
-                    capture_output=True, timeout=25,
+                    capture_output=True, timeout=25, env=child_env(),
                 )
                 if probe.returncode != 0:
                     continue
