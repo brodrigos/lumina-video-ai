@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import ssl
 import threading
 import urllib.error
 import urllib.request
@@ -26,6 +27,26 @@ class UpdateError(Exception):
 
 def api_url() -> str:
     return os.environ.get("LUMINA_UPDATE_API_URL", DEFAULT_API_URL)
+
+
+def _ssl_context() -> ssl.SSLContext:
+    """HTTPS context that also works when the frozen app's OpenSSL uses another CA path."""
+    ctx = ssl.create_default_context()
+    try:
+        if ctx.cert_store_stats().get("x509", 0) == 0:
+            for candidate in (
+                os.environ.get("SSL_CERT_FILE"),
+                "/etc/ssl/certs/ca-certificates.crt",
+                "/etc/pki/tls/certs/ca-bundle.crt",
+                "/etc/ssl/cert.pem",
+                "/usr/lib/ssl/cert.pem",
+            ):
+                if candidate and os.path.isfile(candidate):
+                    ctx.load_verify_locations(cafile=candidate)
+                    break
+    except Exception:
+        pass
+    return ctx
 
 
 def parse_version(version: str) -> tuple[int, ...]:
@@ -52,7 +73,7 @@ def fetch_latest_release(url: str | None = None, timeout: float = 12.0) -> dict:
         headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
             data = json.load(resp)
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
@@ -85,7 +106,7 @@ def _download_sha256_asset(release: dict, asset: dict, timeout: float = 12.0) ->
                 return None
             try:
                 req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
                     text = resp.read().decode("utf-8", "ignore").strip()
                 token = text.split()[0] if text else ""
                 if re.fullmatch(r"[0-9a-fA-F]{64}", token):
@@ -123,7 +144,7 @@ def download_file(url: str, dest_path: str | Path, progress=None, cancel_event: 
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp, open(part, "wb") as out:
+        with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp, open(part, "wb") as out:
             total = int(resp.headers.get("Content-Length") or 0)
             done = 0
             if progress:
