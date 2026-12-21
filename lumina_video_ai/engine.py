@@ -24,14 +24,16 @@ from PySide6.QtCore import QThread, Signal
 from .media import MediaInfo, child_env, find_tool
 from .models import (
     RIFE_DEFAULT_SCENE_THRESH, RIFE_MODEL, TARGET_FPS, REALCUGAN_DEFAULT_SYNCGAP,
-    REALCUGAN_DEFAULT_THREADS, fps60_active, get_model, needs_second_pass, rife_multiplier,
-    target_dimensions,
+    REALCUGAN_DEFAULT_THREADS, fps60_active, get_codec, get_model, needs_second_pass,
+    rife_multiplier, target_dimensions,
 )
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 FRAME_RE = re.compile(r"frame=(\d+)/(\d+)")
 FPS_RE = re.compile(r"fps=([0-9]+(?:\.[0-9]+)?)")
 FFPROGRESS_RE = re.compile(r"out_time_us=(\d+)")
+AVG_FPS_RE = re.compile(r"Average processing speed:\s*([0-9]+(?:\.[0-9]+)?)\s*FPS", re.I)
+TOTAL_FRAMES_RE = re.compile(r"Total frames processed:\s*(\d+)", re.I)
 # Approximate RIFE interpolation speed on the reference GPU (output frames per second),
 # used only for the time estimate shown before a job starts.
 RIFE_REFERENCE_FPS = 30.0
@@ -380,6 +382,13 @@ class RenderJob(QThread):
         if self._interrupt.is_set():
             raise JobInterrupted()
 
+    def _failure_detail(self, exc: Exception) -> str:
+        detail = str(exc)
+        tail = [ln for ln in list(self._lines)[-5:] if ln]
+        if tail and tail[-1] not in detail:
+            detail += "\n" + "\n".join(tail)
+        return detail
+
     def _wait_if_paused(self) -> None:
         """Hold between stages while paused (no child process is running yet)."""
         announced = False
@@ -708,11 +717,7 @@ class RenderJob(QThread):
             self.failed.emit("interrompido")
         except Exception as exc:
             _unlink(work)
-            detail = str(exc)
-            tail = [ln for ln in list(self._lines)[-5:] if ln]
-            if tail and tail[-1] not in detail:
-                detail += "\n" + "\n".join(tail)
-            self.failed.emit(detail)
+            self.failed.emit(self._failure_detail(exc))
         finally:
             if not resumable or not keep_workdir:
                 shutil.rmtree(workdir, ignore_errors=True)
@@ -919,3 +924,142 @@ class RenderJob(QThread):
         for path in chunk_paths:
             _unlink(path)
         _unlink(concat_file)
+
+
+def classify_bottleneck(ai_fps: float, encode_fps: float) -> str:
+    """Compare benchmark FPS (no encoding) with the same pass with encoding.
+
+    Returns "ia" (encoder costs less than 15%), "misto" (15-40%) or "codificacao"
+    (encoder costs more than 40%), and "desconhecido" when a value is missing.
+    """
+    if not ai_fps or ai_fps <= 0 or not encode_fps or encode_fps <= 0:
+        return "desconhecido"
+    ratio = encode_fps / ai_fps
+    if ratio >= 0.85:
+        return "ia"
+    if ratio >= 0.60:
+        return "misto"
+    return "codificacao"
+
+
+class DiagnosticWorker(RenderJob):
+    """Measure Video2X on a short sample: benchmark (-b, no encoding) vs. with encoding."""
+
+    results = Signal(dict)
+
+    def __init__(self, engine: EngineInfo, media: MediaInfo, settings: RenderSettings,
+                 start_ms: int, end_ms: int, parent=None):
+        super().__init__(engine, "diagnostic", media, settings, "", start_ms, end_ms, parent)
+
+    def run(self) -> None:  # noqa: D401
+        tmpdir = app_cache_dir() / "tmp" / ("diag_" + uuid.uuid4().hex[:12])
+        tmpdir.mkdir(parents=True, exist_ok=True)
+        try:
+            self.results.emit(self._diagnose(tmpdir))
+        except JobCancelled:
+            self.failed.emit("cancelado")
+        except Exception as exc:
+            self.failed.emit(self._failure_detail(exc))
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+    def _measure(self, cmd: list[str], base: float, span: float, label: str,
+                 total_frames: int) -> tuple[float, int]:
+        """Run one Video2X command with --log-level info and read its summary FPS."""
+        stats = {"fps": 0.0, "frames": 0}
+        inner = self._v2x_handler(base, span, label, total_frames)
+
+        def handler(line: str) -> None:
+            match = AVG_FPS_RE.search(line)
+            if match:
+                stats["fps"] = float(match.group(1))
+            match = TOTAL_FRAMES_RE.search(line)
+            if match:
+                stats["frames"] = int(match.group(1))
+            inner(line)
+
+        started = time.monotonic()
+        self._run(cmd, handler)
+        elapsed = max(0.001, time.monotonic() - started)
+        fps, frames = stats["fps"], stats["frames"] or total_frames
+        if fps <= 0:
+            # Fallback when the summary is missing: use the elapsed time and the sample size.
+            fps = frames / elapsed
+        return fps, frames
+
+    def _diagnose(self, tmpdir: Path) -> dict:
+        ffmpeg = find_tool("ffmpeg")
+        settings, media = self.settings, self.media
+        start = max(0, min(self.start_ms, media.duration_ms - 100))
+        end = max(start + 100, min(self.end_ms, media.duration_ms))
+        dur_ms = end - start
+
+        snippet = tmpdir / "snippet.mkv"
+        self._emit(1, "Preparando o trecho…")
+        cut = [
+            ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+            "-ss", f"{start / 1000:.3f}", "-i", media.path, "-t", f"{dur_ms / 1000:.3f}",
+            "-map", "0:v:0", "-an", "-sn", "-dn",
+            "-c:v", "ffv1", "-level", "3", "-threads", "0",
+            "-progress", "pipe:1", "-nostats", str(snippet),
+        ]
+        self._run(cut, self._ffmpeg_handler(dur_ms, 1, 3, "Preparando o trecho…"))
+        if not self._has_file(snippet):
+            raise RuntimeError("Falha ao preparar o trecho para o diagnóstico.")
+
+        total_frames = max(1, int(round(dur_ms / 1000.0 * media.fps)))
+        interp = fps60_active(media.fps, settings.fps60)
+        second = needs_second_pass(settings.processor, settings.reduce_1080) or interp
+        proc_args = _processor_args(settings, media)
+
+        # 1) Benchmark: -b discards frames, so it runs decode + AI without encoding.
+        self._emit(4, "Medindo a IA sem codificação (benchmark -b)…")
+        bench_cmd = [
+            self.engine.binary, "-i", str(snippet), "-o", str(tmpdir / "benchmark.mp4"),
+            *proc_args, "-b", "--log-level", "info",
+        ]
+        ai_fps, _ = self._measure(bench_cmd, 4, 46, "IA sem codificação (benchmark)", total_frames)
+
+        # 2) Same Video2X pass the export uses, but with encoding enabled.
+        self._emit(50, "Medindo a IA com codificação…")
+        if second:
+            encode = ["-c", "libx264", "-e", "preset=veryfast", "-e", "crf=5"]
+            encode_label = "x264 veryfast (intermediário)"
+        else:
+            encode = _encoder_args_video2x(settings)
+            encode_label = (f"{get_codec(settings.codec).label} · {settings.preset} · "
+                            f"qualidade {settings.quality}")
+        enc_out = tmpdir / "encoded.mp4"
+        enc_cmd = [
+            self.engine.binary, "-i", str(snippet), "-o", str(enc_out),
+            *proc_args, *encode, "--pix-fmt", "yuv420p",
+        ]
+        if second:
+            enc_cmd.append("--no-copy-streams")
+        if interp:
+            enc_cmd += ["--max-b-frames", "0"]
+        enc_cmd += ["--log-level", "info"]
+        encode_fps, frames = self._measure(enc_cmd, 50, 49, "IA com codificação", total_frames)
+        if not self._has_file(enc_out):
+            raise RuntimeError("O Video2X não gerou o arquivo de teste com codificação.")
+        if ai_fps <= 0 or encode_fps <= 0:
+            raise RuntimeError("O Video2X não informou a velocidade média do diagnóstico.")
+
+        extras: list[str] = []
+        if second:
+            if settings.reduce_1080 and settings.processor != "libplacebo":
+                extras.append("redução para 1080p")
+            if interp:
+                extras.append("RIFE para 60 fps")
+
+        return {
+            "ai_fps": ai_fps,
+            "encode_fps": encode_fps,
+            "frames": frames,
+            "start_ms": start,
+            "end_ms": end,
+            "second_pass": second,
+            "extras": extras,
+            "encode_label": encode_label,
+            "bottleneck": classify_bottleneck(ai_fps, encode_fps),
+        }

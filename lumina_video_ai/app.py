@@ -19,8 +19,8 @@ from PySide6.QtWidgets import (
 
 from . import APP_ID, APP_NAME, GITHUB_URL, __version__
 from .engine import (
-    RenderJob, RenderSettings, discover_engine, estimate_seconds,
-    preview_cache_path,
+    DiagnosticWorker, RenderJob, RenderSettings, classify_bottleneck, discover_engine,
+    estimate_seconds, preview_cache_path,
 )
 from .jobqueue import (
     TERMINAL_STATUSES, QueueJob, QueueStore, job_work_dir, remove_job_workdir,
@@ -144,6 +144,11 @@ TIP_EXPORT = (
     "Abre o diálogo de saída, adiciona o job à fila e começa a processar. "
     "Se já houver um job rodando, este entra no fim da fila."
 )
+TIP_DIAG = (
+    "Diagnóstico de desempenho\n"
+    "Roda o Video2X com -b (benchmark, sem codificar) no trecho selecionado e depois com codificação. "
+    "Compara as duas velocidades e mostra se o gargalo é a IA ou a codificação."
+)
 
 
 def _model_tooltip(processor_key: str, model: ModelSpec) -> str:
@@ -189,6 +194,8 @@ class MainWindow(QMainWindow):
         self._preview_range: tuple[int, int] | None = None
         self.update_worker: UpdateCheckWorker | None = None
         self.dl_worker: UpdateDownloadWorker | None = None
+        self.diag_worker: DiagnosticWorker | None = None
+        self._diag_dialog: QProgressDialog | None = None
         self._manual_update = False
         self._dl_asset: dict | None = None
         self._dl_release: dict | None = None
@@ -465,6 +472,11 @@ class MainWindow(QMainWindow):
         self.preview_est_label.setWordWrap(True)
         lay.addWidget(self.gpu_label)
         lay.addWidget(self.preview_est_label)
+        self.diag_btn = self._track_button(QPushButton("Diagnóstico de desempenho"))
+        self.diag_btn.setEnabled(False)
+        self.diag_btn.setToolTip(TIP_DIAG)
+        self.diag_btn.clicked.connect(self.run_diagnostics)
+        lay.addWidget(self.diag_btn)
         side.addWidget(card)
         side.addStretch(1)
 
@@ -1081,6 +1093,115 @@ class MainWindow(QMainWindow):
             "Gerando pré-visualização…", "O trecho processado será exibido aqui assim que ficar pronto.", "✦", True)
         self._start_job("preview", str(cache), settings, r_in, r_out)
 
+    # ------------------------------------------------------------ diagnostics
+    def run_diagnostics(self) -> None:
+        """Measure AI-only (Video2X -b) against the same pass with encoding."""
+        if not self.media or not self.engine or self.job is not None or self.diag_worker is not None:
+            return
+        r_in, r_out = self._preview_window()
+        if r_out - r_in < 100:
+            QMessageBox.information(self, "Diagnóstico de desempenho",
+                                    "O trecho precisa ter pelo menos 0,1 s.")
+            return
+        self.controller.pause()
+        settings = self.current_settings()
+        dialog = QProgressDialog("Preparando o diagnóstico…", "Cancelar", 0, 100, self)
+        dialog.setWindowTitle("Diagnóstico de desempenho")
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.setMinimumDuration(0)
+        dialog.setAutoClose(False)
+        dialog.setAutoReset(False)
+        dialog.setValue(0)
+        worker = DiagnosticWorker(self.engine, self.media, settings, r_in, r_out, self)
+        self.diag_worker = worker
+        self._diag_dialog = dialog
+        self._update_controls()
+
+        def on_progress(pct: int, text: str) -> None:
+            dialog.setValue(pct)
+            dialog.setLabelText(f"{text}…")
+
+        def on_results(result: dict) -> None:
+            dialog.close()
+            self._clear_diagnostics()
+            self._show_diagnostic_results(result, settings)
+
+        def on_error(message: str) -> None:
+            dialog.close()
+            self._clear_diagnostics()
+            if message == "cancelado":
+                self._set_status("Diagnóstico cancelado.")
+                return
+            QMessageBox.warning(self, "Diagnóstico de desempenho",
+                                f"Não foi possível concluir o diagnóstico:\n\n{message.strip()}")
+            self._set_status("O diagnóstico falhou.")
+
+        worker.progress.connect(on_progress)
+        worker.results.connect(on_results)
+        worker.failed.connect(on_error)
+        dialog.canceled.connect(worker.cancel)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+        dialog.show()
+
+    def _clear_diagnostics(self) -> None:
+        self.diag_worker = None
+        self._diag_dialog = None
+        self._update_controls()
+
+    def _show_diagnostic_results(self, result: dict, settings: RenderSettings) -> None:
+        def num(value: float) -> str:
+            return f"{value:.2f}".replace(".", ",")
+
+        ai_fps = float(result.get("ai_fps") or 0.0)
+        enc_fps = float(result.get("encode_fps") or 0.0)
+        loss = max(0.0, (1.0 - enc_fps / ai_fps) * 100.0) if ai_fps > 0 else 0.0
+        bottleneck = str(result.get("bottleneck") or "desconhecido")
+        labels = {
+            "ia": "IA (GPU)",
+            "codificacao": "codificação",
+            "misto": "IA e codificação (misto)",
+            "desconhecido": "indeterminado",
+        }
+        label = labels.get(bottleneck, "indeterminado")
+        codec = get_codec(settings.codec)
+        nvenc_ok = any(item.kind == "nvenc" for item in self.codecs)
+        if nvenc_ok and codec.kind != "nvenc":
+            encoder_tip = "Escolha um codec NVENC (H.264/H.265 NVIDIA) ou um preset mais rápido."
+        else:
+            encoder_tip = "Escolha um preset mais rápido."
+        start = int(result.get("start_ms") or 0)
+        end = int(result.get("end_ms") or 0)
+        lines = [
+            f"Trecho testado: {self._range_summary(start, end)} · {int(result.get('frames') or 0)} quadros",
+            f"IA sozinha (benchmark -b, sem codificar): {num(ai_fps)} fps",
+            f"IA + codificação ({result.get('encode_label') or codec.label}): {num(enc_fps)} fps",
+            f"O encode deixa o processo {num(loss)}% mais lento",
+            "",
+        ]
+        if bottleneck == "ia":
+            lines.append("A IA domina o tempo. Para acelerar, use um modelo mais leve "
+                         "(Anime Video v3 ou Anime4K), reduza a escala ou desligue os 60 fps.")
+        elif bottleneck == "codificacao":
+            lines.append(f"A codificação está segurando. {encoder_tip}")
+        elif bottleneck == "misto":
+            lines.append(f"Os dois pesam. {encoder_tip} Se ainda ficar lento, use um modelo mais leve.")
+        extras = [str(item) for item in (result.get("extras") or [])]
+        if extras:
+            lines.append(
+                f"As etapas extras da exportação atual ({', '.join(extras)}) e o encode final "
+                "no FFmpeg não entram nos números acima.")
+        lines.append("O benchmark (-b) descarta os quadros e não grava arquivo.")
+        text = "\n".join(lines)
+        self._set_status(
+            f"Diagnóstico: IA {num(ai_fps)} fps · com codificação {num(enc_fps)} fps · gargalo: {label}.")
+        box = QMessageBox(self)
+        box.setWindowTitle("Diagnóstico de desempenho")
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setText(f"Gargalo: {label}")
+        box.setInformativeText(text)
+        box.exec()
+
     def _apply_preview(self, path: Path, r_in: int, r_out: int, settings: RenderSettings,
                        from_cache: bool) -> None:
         self._preview_shown = True
@@ -1136,6 +1257,8 @@ class MainWindow(QMainWindow):
         self.preview_btn.setEnabled(not any_busy and has_media and engine_ok)
         self.export_btn.setEnabled(not preview_busy and has_media and engine_ok)
         self.add_queue_btn.setEnabled(not preview_busy and has_media and engine_ok)
+        self.diag_btn.setEnabled(not any_busy and has_media and engine_ok
+                                 and self.diag_worker is None)
         self.open_btn.setEnabled(not preview_busy)
         self.progress_bar.setVisible(any_busy)
         self.pause_job_btn.setVisible(any_busy)
@@ -1943,6 +2066,12 @@ class MainWindow(QMainWindow):
                 Path(self._pending_update[0]).unlink(missing_ok=True)
             except OSError:
                 pass
+        if self.diag_worker is not None:
+            self.diag_worker.cancel()
+            self.diag_worker.wait(4000)
+            if self._diag_dialog is not None:
+                self._diag_dialog.close()
+            self._clear_diagnostics()
         self.controller.shutdown()
         event.accept()
 

@@ -1,6 +1,6 @@
 """Lumina Video AI — AI video upscaling and enhancement studio for Linux."""
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
 APP_NAME = "Lumina Video AI"
 APP_ID = "lumina-video-ai"
 GITHUB_OWNER = "brodrigos"
