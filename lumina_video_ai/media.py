@@ -156,7 +156,7 @@ def detect_codecs() -> list[CodecSpec]:
             try:
                 probe = subprocess.run(
                     [ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi",
-                     "-i", "color=c=black:s=128x128:d=0.2:r=25", "-c:v", codec.key,
+                     "-i", "color=c=black:s=320x240:d=0.2:r=25", "-c:v", codec.key,
                      "-preset", codec.presets[0], "-f", "null", "-"],
                     capture_output=True, timeout=25,
                 )
