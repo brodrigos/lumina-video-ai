@@ -27,7 +27,7 @@ jobs:
           sudo apt-get install -y librsvg2-bin libegl1 libgl1 libopengl0 libxkbcommon0 libxkbcommon-x11-0 \
             libfontconfig1 libdbus-1-3 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
             libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xfixes0 libxcb-xinerama0 \
-            libxcb-xkb1 libxcb-sync1 libxcb-shm0 libpulse0 libasound2t64 || true
+            libxcb-xkb1 libxcb-sync1 libxcb-shm0 libpulse0 libasound2t64 libva2 libva-drm2 || true
           sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2 || true
 
       - name: Configurar Python
