@@ -1,2 +1,88 @@
-# lumina-video-ai
-Lumina Video AI — modern AI video upscaling studio for Linux (PySide6 + Video2X/Real-ESRGAN) with side-by-side preview, timeline range selection, AV1/NVENC export and built-in AppImage auto-updater.
+# Lumina Video AI
+
+Interface gráfica para Linux que melhora e amplia vídeos com IA usando o motor **Video2X** — com pré-visualização de um trecho específico, comparação lado a lado (original × resultado) e exportação em 1080p com H.264, H.265, AV1 (SVT-AV1) ou NVENC.
+
+## Recursos
+
+- **Pré-visualização de um trecho:** selecione início e fim na linha do tempo e processe apenas esse pedaço. O resultado fica em cache e muda sozinho quando você altera o modelo, a escala ou o trecho.
+- **Original × pré-visualização ao mesmo tempo:** os dois vídeos tocam sincronizados, em loop no trecho, com o áudio do original.
+- **Painel lateral com os parâmetros:** motor, modelo, escala, redução de ruído, saída, codec, preset e qualidade.
+- **Modelos:** Real-ESRGAN (Plus live-action, Plus Anime, Anime Video v3), Real-CUGAN (SE, Pro, No-Denoise) e Anime4K v4 (libplacebo).
+- **Motor embutido:** o AppImage já traz o Video2X 6.4.0 e os modelos (Real-ESRGAN, Real-CUGAN, Anime4K); não precisa instalar o Video2X.
+- **Saída 1080p:** amplia com IA e reduz para 1080p com Lanczos em alta qualidade; mantém o áudio original.
+- **Codificação:** H.264 (x264), H.265 (x265), AV1 (SVT-AV1), H.264/H.265 NVENC (detectados automaticamente).
+- **Atualização automática:** o AppImage verifica as releases no GitHub, baixa a nova versão, confere o SHA-256, troca o próprio arquivo (com backup `.old`) e reinicia.
+- **Atalhos:** `Espaço` reproduz/pausa, `I` marca o início, `O` marca o fim. Também aceita arrastar e soltar vídeos.
+
+## Requisitos
+
+- Linux x86_64 com GPU Vulkan (NVIDIA, AMD ou Intel) e driver atualizado.
+- `ffmpeg` e `ffprobe` instalados no sistema (o AppImage usa o FFmpeg do sistema).
+
+## Instalação
+
+1. Baixe o `Lumina-Video-AI-x86_64.AppImage` na página de [releases](https://github.com/brodrigos/lumina-video-ai/releases).
+2. Torne o arquivo executável e abra:
+
+```bash
+chmod +x Lumina-Video-AI-x86_64.AppImage
+./Lumina-Video-AI-x86_64.AppImage
+```
+
+As próximas versões chegam pelo botão **Atualizações** (ou automaticamente ao abrir o app).
+
+## Como usar
+
+1. Abra um vídeo (botão **Abrir vídeo…** ou arraste para a janela).
+2. Escolha o motor, o modelo e a escala no painel lateral. Veja a resolução de saída logo abaixo.
+3. Ajuste o trecho na linha do tempo (arraste as alças ou use `I`/`O`) e clique em **Pré-visualizar trecho**.
+4. Pressione ▶ para comparar o original e a pré-visualização lado a lado.
+5. Clique em **Exportar vídeo** para processar o arquivo inteiro com o codec escolhido.
+
+### Dicas de desempenho
+
+- A inferência de IA é a parte lenta; a codificação usa presets rápidos e, na exportação, o encode final é feito em uma segunda etapa (o vídeo ampliado passa por escala Lanczos até 1080p e depois recebe o codec escolhido, sem recodificar o áudio).
+- Para testar rápido, use **Anime Video v3** ou **Anime4K**; para a melhor qualidade em cenas reais, use **Real-ESRGAN Plus** com **Reduzir para 1080p**.
+- A pré-visualização é guardada em `~/.cache/lumina-video-ai/previews/`; repetir o mesmo trecho com os mesmos ajustes é instantâneo.
+
+Valores de referência (RTX 3070 Ti, entrada 480×360): Real-ESRGAN Plus ≈ 1,7 fps; Anime Video v3 ≈ 25 fps; Anime4K ≈ 14–17 fps.
+
+## Atualizações automáticas
+
+- O app consulta a última release ao iniciar e pelo botão **Atualizações**.
+- Ao aceitar a atualização, o download é feito em segundo plano, verificado contra o SHA-256 publicado no release (ou o arquivo `.sha256`) e aplicado no próprio AppImage. Depois o app reinicia já na versão nova.
+- Linha de comando:
+
+```bash
+./Lumina-Video-AI-x86_64.AppImage --version
+./Lumina-Video-AI-x86_64.AppImage --check-updates
+```
+
+## Compilar do código
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install PySide6-Essentials PySide6-Addons pyinstaller
+./packaging/build_appimage.sh
+```
+
+O script `packaging/build_appimage.sh` usa o PyInstaller, o AppImage oficial do Video2X e o `appimagetool` (por padrão em `~/.cache/lumina-tools/`). Para rodar em desenvolvimento: `.venv/bin/python run.py`.
+
+## Estrutura
+
+```
+lumina_video_ai/
+  app.py            janela principal, painel lateral, linha do tempo, exportação e atualizações
+  engine.py         motor Video2X: descoberta, pré-visualização, exportação e progresso
+  models.py         catálogo de motores, modelos, codecs e resoluções
+  media.py          ffprobe/ffmpeg, detecção de codecs e formatação
+  updater.py        autoupdater do AppImage via GitHub Releases
+  theme.py          tema escuro (Qt)
+  widgets/          painéis de vídeo (reprodução sincronizada) e linha do tempo
+packaging/          AppRun, .desktop e script do AppImage
+assets/             ícone e imagens
+```
+
+## Licença
+
+MIT — veja [LICENSE](LICENSE). O motor Video2X e os modelos de IA incluídos no AppImage mantêm suas próprias licenças (LGPL-2.1 e licenças dos respectivos projetos).
