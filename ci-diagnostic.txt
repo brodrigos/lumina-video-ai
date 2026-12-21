@@ -1,0 +1,9 @@
+=== saida do build ===
+/home/runner/work/_temp/2678932b-e2a1-41f3-9a4f-a0ef48f5d7dd.sh: line 1: ./packaging/build_appimage.sh: Permission denied
+=== teste rapido ===
+/home/runner/work/_temp/fa04eb3d-db35-405a-b928-365990f29c6c.sh: line 5: ./squashfs-root/AppRun: No such file or directory
+=== pyinstaller.log ===
+(ausente)
+=== appimagetool.log ===
+(ausente)
+=== ls dist ===
