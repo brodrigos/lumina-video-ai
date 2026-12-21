@@ -2,7 +2,9 @@ name: Apply preview patch
 
 on:
   push:
-    paths: ["preview-patch.b64"]
+    paths:
+      - ".github/workflows/apply-patch.yml"
+      - "preview-patch.b64"
 
 permissions:
   contents: write
@@ -17,7 +19,11 @@ jobs:
       - name: Aplicar o patch e enviar
         run: |
           set -euo pipefail
-          base64 -d preview-patch.b64 | gzip -dc > /tmp/preview.patch
+          if gzip -t preview-patch.b64 2>/dev/null; then
+            gzip -dc preview-patch.b64 > /tmp/preview.patch
+          else
+            base64 -d preview-patch.b64 | gzip -dc > /tmp/preview.patch
+          fi
           git apply --verbose /tmp/preview.patch
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
