@@ -19,7 +19,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
 
-from .media import MediaInfo, find_tool
+from .media import MediaInfo, child_env, find_tool
 from .models import get_model, needs_second_pass, target_dimensions
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -88,7 +88,8 @@ def discover_engine() -> EngineInfo | None:
         except OSError:
             continue
         try:
-            proc = subprocess.run([str(cand), "--version"], capture_output=True, text=True, timeout=20)
+            proc = subprocess.run([str(cand), "--version"], capture_output=True, text=True, timeout=20,
+                                  env=child_env())
         except Exception:
             continue
         version = ""
@@ -101,7 +102,8 @@ def discover_engine() -> EngineInfo | None:
             continue
         gpu = ""
         try:
-            dev = subprocess.run([str(cand), "--list-devices"], capture_output=True, text=True, timeout=25)
+            dev = subprocess.run([str(cand), "--list-devices"], capture_output=True, text=True, timeout=25,
+                                 env=child_env())
             out = (dev.stdout or "") + "\n" + (dev.stderr or "")
             match = re.search(r"^\s*0\.\s+(.+?)\s*$", out, re.M)
             if match:
@@ -267,7 +269,7 @@ class RenderJob(QThread):
         try:
             proc = subprocess.Popen(
                 cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT, start_new_session=True,
+                stderr=subprocess.STDOUT, start_new_session=True, env=child_env(),
             )
         except OSError as exc:
             raise RuntimeError(f"Não foi possível executar {cmd[0]}: {exc}") from exc
