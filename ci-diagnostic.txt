@@ -1,9 +1,118 @@
 === saida do build ===
-/home/runner/work/_temp/2678932b-e2a1-41f3-9a4f-a0ef48f5d7dd.sh: line 1: ./packaging/build_appimage.sh: Permission denied
+==> Lumina Video AI v1.0.0
+==> Gerando ícones PNG a partir dos SVGs…
+==> Extraindo o motor Video2X…
+==> Compilando o aplicativo com PyInstaller…
+==> Montando o AppDir…
+==> Gerando o AppImage…
+==> Pronto:
+-rwxr-xr-x 1 runner runner 259M Dec 21 00:31 /home/runner/work/lumina-video-ai/lumina-video-ai/dist/Lumina-Video-AI-x86_64.AppImage
+-rw-r--r-- 1 runner runner   98 Dec 21 00:31 /home/runner/work/lumina-video-ai/lumina-video-ai/dist/Lumina-Video-AI-x86_64.AppImage.sha256
+22d34233a66ac65b63110200f5e4eec2c9106ff1db7c1778ecdf33018a6fa1ae  Lumina-Video-AI-x86_64.AppImage
 === teste rapido ===
-/home/runner/work/_temp/fa04eb3d-db35-405a-b928-365990f29c6c.sh: line 5: ./squashfs-root/AppRun: No such file or directory
+Traceback (most recent call last):
+  File "run.py", line 6, in <module>
+  File "pyimod02_importers.py", line 457, in exec_module
+  File "lumina_video_ai/app.py", line 36, in <module>
+  File "pyimod02_importers.py", line 457, in exec_module
+  File "lumina_video_ai/widgets/preview.py", line 8, in <module>
+ImportError: libva-drm.so.2: cannot open shared object file: No such file or directory
+[PYI-5154:ERROR] Failed to execute script 'run' due to unhandled exception!
 === pyinstaller.log ===
-(ausente)
+8770 INFO: Analyzing run-time hooks ...
+8771 INFO: Including run-time hook 'pyi_rth_inspect.py' from '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PyInstaller/hooks/rthooks'
+8773 INFO: Including run-time hook 'pyi_rth_pyside6.py' from '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PyInstaller/hooks/rthooks'
+8775 INFO: Processing pre-find-module-path hook 'hook-_pyi_rth_utils.py' from '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PyInstaller/hooks/pre_find_module_path'
+8775 INFO: Processing standard module hook 'hook-_pyi_rth_utils.py' from '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PyInstaller/hooks'
+8783 INFO: Creating base_library.zip...
+8797 INFO: Looking for dynamic libraries
+10713 WARNING: Library not found: could not resolve 'libva-drm.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/plugins/multimedia/libffmpegmediaplugin.so'.
+10713 WARNING: Library not found: could not resolve 'libva.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/plugins/multimedia/libffmpegmediaplugin.so'.
+10713 WARNING: Library not found: could not resolve 'libva.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/QtMultimediaWidgets.abi3.so'.
+10713 WARNING: Library not found: could not resolve 'libva-drm.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/QtMultimediaWidgets.abi3.so'.
+10713 WARNING: Library not found: could not resolve 'libva.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/QtMultimedia.abi3.so'.
+10713 WARNING: Library not found: could not resolve 'libva-drm.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/QtMultimedia.abi3.so'.
+10713 WARNING: Library not found: could not resolve 'libva.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libavformat.so.63'.
+10713 WARNING: Library not found: could not resolve 'libva-drm.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libavformat.so.63'.
+10713 WARNING: Library not found: could not resolve 'libva.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libavcodec.so.63'.
+10713 WARNING: Library not found: could not resolve 'libva-drm.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libavcodec.so.63'.
+10713 WARNING: Library not found: could not resolve 'libva.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libQt6FFmpegStub-va-drm.so.2'.
+10713 WARNING: Library not found: could not resolve 'libva-drm.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libQt6FFmpegStub-va-drm.so.2'.
+10713 WARNING: Library not found: could not resolve 'libva.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libQt6FFmpegStub-crypto.so.3'.
+10713 WARNING: Library not found: could not resolve 'libva-drm.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libQt6FFmpegStub-crypto.so.3'.
+10713 WARNING: Library not found: could not resolve 'libva.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libQt6FFmpegStub-va.so.2'.
+10713 WARNING: Library not found: could not resolve 'libva-drm.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libQt6FFmpegStub-va.so.2'.
+10713 WARNING: Library not found: could not resolve 'libva.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libQt6Multimedia.so.6'.
+10713 WARNING: Library not found: could not resolve 'libva-drm.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libQt6Multimedia.so.6'.
+10713 WARNING: Library not found: could not resolve 'libva.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libavutil.so.61'.
+10713 WARNING: Library not found: could not resolve 'libva-drm.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libavutil.so.61'.
+10713 WARNING: Library not found: could not resolve 'libva.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libswscale.so.10'.
+10713 WARNING: Library not found: could not resolve 'libva-drm.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libswscale.so.10'.
+10713 WARNING: Library not found: could not resolve 'libva.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libQt6FFmpegStub-va-x11.so.2'.
+10713 WARNING: Library not found: could not resolve 'libva-drm.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libQt6FFmpegStub-va-x11.so.2'.
+10713 WARNING: Library not found: could not resolve 'libva.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libswresample.so.7'.
+10713 WARNING: Library not found: could not resolve 'libva-drm.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libswresample.so.7'.
+10713 WARNING: Library not found: could not resolve 'libva.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libQt6FFmpegStub-ssl.so.3'.
+10713 WARNING: Library not found: could not resolve 'libva-drm.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libQt6FFmpegStub-ssl.so.3'.
+10713 WARNING: Library not found: could not resolve 'libva.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libQt6MultimediaWidgets.so.6'.
+10713 WARNING: Library not found: could not resolve 'libva-drm.so.2', dependency of '/home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PySide6/Qt/lib/libQt6MultimediaWidgets.so.6'.
+10731 INFO: Warnings written to /home/runner/work/lumina-video-ai/lumina-video-ai/build/pyinstaller/work/lumina-video-ai/warn-lumina-video-ai.txt
+10739 INFO: Graph cross-reference written to /home/runner/work/lumina-video-ai/lumina-video-ai/build/pyinstaller/work/lumina-video-ai/xref-lumina-video-ai.html
+10751 INFO: checking PYZ
+10751 INFO: Building PYZ because PYZ-00.toc is non existent
+10751 INFO: Building PYZ (ZlibArchive) /home/runner/work/lumina-video-ai/lumina-video-ai/build/pyinstaller/work/lumina-video-ai/PYZ-00.pyz
+10879 INFO: Building PYZ (ZlibArchive) /home/runner/work/lumina-video-ai/lumina-video-ai/build/pyinstaller/work/lumina-video-ai/PYZ-00.pyz completed successfully.
+10880 WARNING: Ignoring icon; supported only on Windows and macOS!
+10887 INFO: checking PKG
+10887 INFO: Building PKG because PKG-00.toc is non existent
+10887 INFO: Building PKG (CArchive) lumina-video-ai.pkg
+10895 INFO: Building PKG (CArchive) lumina-video-ai.pkg completed successfully.
+10895 INFO: Bootloader /home/runner/work/lumina-video-ai/lumina-video-ai/.venv/lib/python3.12/site-packages/PyInstaller/bootloader/Linux-64bit-intel/run
+10895 INFO: checking EXE
+10895 INFO: Building EXE because EXE-00.toc is non existent
+10895 INFO: Building EXE from EXE-00.toc
+10895 INFO: Copying bootloader EXE to /home/runner/work/lumina-video-ai/lumina-video-ai/build/pyinstaller/work/lumina-video-ai/lumina-video-ai
+10896 INFO: Appending PKG archive to custom ELF section in EXE
+11008 INFO: Building EXE from EXE-00.toc completed successfully.
+11011 INFO: checking COLLECT
+11011 INFO: Building COLLECT because COLLECT-00.toc is non existent
+11011 INFO: Building COLLECT COLLECT-00.toc
+12828 INFO: Building COLLECT COLLECT-00.toc completed successfully.
+12832 INFO: Build complete! The results are available in: /home/runner/work/lumina-video-ai/lumina-video-ai/build/pyinstaller/dist
 === appimagetool.log ===
-(ausente)
+	duplicates are removed
+Filesystem size 263937.76 Kbytes (257.75 Mbytes)
+	44.85% of uncompressed filesystem size (588487.86 Kbytes)
+Inode table size 19408 bytes (18.95 Kbytes)
+	43.87% of uncompressed inode table size (44242 bytes)
+Directory table size 7865 bytes (7.68 Kbytes)
+	39.09% of uncompressed directory table size (20122 bytes)
+Number of duplicate files found 43
+Number of inodes 764
+Number of files 646
+Number of fragments 102
+Number of symbolic links 44
+Number of device nodes 0
+Number of fifo nodes 0
+Number of socket nodes 0
+Number of directories 74
+Number of hard-links 0
+Number of ids (unique uids + gids) 1
+Number of uids 1
+	root (0)
+Number of gids 1
+	root (0)
+Embedding ELF...
+Marking the AppImage as executable...
+Embedding MD5 digest
+Success
+
+Please consider submitting your AppImage to appimage.github.io, the crowd-sourced
+central directory of available AppImages, by opening a pull request
+at https://github.com/AppImage/appimage.github.io
 === ls dist ===
+total 264876
+drwxr-xr-x  2 runner runner      4096 Dec 21 00:31 .
+drwxr-xr-x 10 runner runner      4096 Dec 21 00:31 ..
+-rwxr-xr-x  1 runner runner 271219192 Dec 21 00:31 Lumina-Video-AI-x86_64.AppImage
+-rw-r--r--  1 runner runner        98 Dec 21 00:31 Lumina-Video-AI-x86_64.AppImage.sha256
