@@ -48,7 +48,34 @@ jobs:
           chmod +x "$HOME"/.cache/lumina-tools/*.AppImage
 
       - name: Compilar o AppImage
-        run: ./packaging/build_appimage.sh
+        run: ./packaging/build_appimage.sh 2>&1 | tee /tmp/build_out.txt
+
+      - name: Diagnóstico em caso de falha
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "=== saida do build ==="
+            tail -n 60 /tmp/build_out.txt 2>/dev/null || echo "(ausente)"
+            echo "=== pyinstaller.log ==="
+            tail -n 80 build/pyinstaller.log 2>/dev/null || echo "(ausente)"
+            echo "=== appimagetool.log ==="
+            tail -n 40 build/appimagetool.log 2>/dev/null || echo "(ausente)"
+            echo "=== ls build ==="
+            ls -la build 2>/dev/null || true
+            echo "=== ls dist ==="
+            ls -la dist 2>/dev/null || true
+          } > /tmp/diag.txt
+          B64="$(base64 -w0 /tmp/diag.txt)"
+          SHA="$(gh api "repos/${{ github.repository }}/contents/ci-diagnostic.txt" --jq .sha 2>/dev/null || true)"
+          if [ -n "$SHA" ]; then
+            gh api -X PUT "repos/${{ github.repository }}/contents/ci-diagnostic.txt" \
+              -f message="ci: diagnostico do build" -f content="$B64" -f branch=main -f sha="$SHA" >/dev/null
+          else
+            gh api -X PUT "repos/${{ github.repository }}/contents/ci-diagnostic.txt" \
+              -f message="ci: diagnostico do build" -f content="$B64" -f branch=main >/dev/null
+          fi
 
       - name: Teste rápido da versão
         run: |
