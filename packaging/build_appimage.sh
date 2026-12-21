@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Build the Lumina Video AI AppImage (PyInstaller onedir + bundled Video2X engine + appimagetool).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+VERSION="$(.venv/bin/python -c 'import lumina_video_ai; print(lumina_video_ai.__version__)')"
+BUILD="$ROOT/build"
+PY_DIST="$BUILD/pyinstaller/dist"
+APPDIR="$BUILD/AppDir"
+OUT="$ROOT/dist/Lumina-Video-AI-x86_64.AppImage"
+ENGINE_CACHE="${VIDEO2X_APPIMAGE:-$HOME/.cache/lumina-tools/Video2X-x86_64.AppImage}"
+APPIMAGETOOL="${APPIMAGETOOL:-$HOME/.cache/lumina-tools/appimagetool-x86_64.AppImage}"
+EXTRACT_DIR="$BUILD/engine"
+ENGINE="$EXTRACT_DIR/squashfs-root"
+
+echo "==> Lumina Video AI v$VERSION"
+
+# ----------------------------------------------------------------- icons
+if [ ! -f "$ROOT/assets/icon-16.png" ] || [ ! -f "$ROOT/assets/check.png" ]; then
+    if ! command -v rsvg-convert >/dev/null 2>&1; then
+        echo "ERRO: ícones PNG ausentes e rsvg-convert não está instalado." >&2
+        exit 1
+    fi
+    echo "==> Gerando ícones PNG a partir dos SVGs…"
+    for size in 16 24 32 48 64 128 256 512 1024; do
+        rsvg-convert -w "$size" -h "$size" "$ROOT/assets/icon.svg" -o "$ROOT/assets/icon-$size.png"
+    done
+    rsvg-convert -w 32 -h 32 "$ROOT/assets/check.svg" -o "$ROOT/assets/check.png"
+fi
+
+# ---------------------------------------------------------------- engine
+if [ ! -x "$ENGINE/usr/bin/video2x" ]; then
+    if [ ! -f "$ENGINE_CACHE" ]; then
+        echo "ERRO: AppImage oficial do Video2X não encontrado em $ENGINE_CACHE" >&2
+        exit 1
+    fi
+    echo "==> Extraindo o motor Video2X…"
+    rm -rf "$EXTRACT_DIR"
+    mkdir -p "$EXTRACT_DIR"
+    ( cd "$EXTRACT_DIR" && "$ENGINE_CACHE" --appimage-extract >/dev/null )
+fi
+if [ ! -x "$ENGINE/usr/bin/video2x" ]; then
+    echo "ERRO: falha ao extrair o motor Video2X." >&2
+    exit 1
+fi
+
+# ------------------------------------------------------------ pyinstaller
+echo "==> Compilando o aplicativo com PyInstaller…"
+rm -rf "$BUILD/pyinstaller"
+.venv/bin/pyinstaller \
+    --noconfirm --clean --onedir --name lumina-video-ai \
+    --icon "$ROOT/assets/icon-256.png" \
+    --add-data "$ROOT/assets:assets" \
+    --paths "$ROOT" \
+    --distpath "$PY_DIST" \
+    --workpath "$BUILD/pyinstaller/work" \
+    --specpath "$BUILD/pyinstaller" \
+    "$ROOT/run.py" >"$BUILD/pyinstaller.log" 2>&1 || {
+        tail -40 "$BUILD/pyinstaller.log" >&2
+        echo "ERRO: PyInstaller falhou (veja $BUILD/pyinstaller.log)." >&2
+        exit 1
+    }
+if [ ! -x "$PY_DIST/lumina-video-ai/lumina-video-ai" ]; then
+    echo "ERRO: executável do PyInstaller não foi gerado." >&2
+    exit 1
+fi
+
+# ---------------------------------------------------------------- AppDir
+echo "==> Montando o AppDir…"
+rm -rf "$APPDIR"
+mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" \
+         "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor" \
+         "$APPDIR/usr/share/lumina/engine/usr/bin" \
+         "$APPDIR/usr/share/lumina/engine/usr/lib" \
+         "$APPDIR/usr/share/lumina/engine/usr/share/video2x/models" \
+         "$APPDIR/usr/share/lumina/assets"
+
+cp -a "$PY_DIST/lumina-video-ai" "$APPDIR/usr/lib/lumina-video-ai"
+
+# Engine (sem os modelos RIFE e sem headers, que não são usados pelo app)
+cp -a "$ENGINE/usr/bin/video2x" "$APPDIR/usr/share/lumina/engine/usr/bin/video2x"
+cp -a "$ENGINE/usr/lib/." "$APPDIR/usr/share/lumina/engine/usr/lib/"
+for model in realesrgan realcugan libplacebo; do
+    cp -a "$ENGINE/usr/share/video2x/models/$model" \
+          "$APPDIR/usr/share/lumina/engine/usr/share/video2x/models/"
+done
+for extra in licenses; do
+    if [ -d "$ENGINE/usr/share/$extra" ]; then
+        cp -a "$ENGINE/usr/share/$extra" "$APPDIR/usr/share/lumina/engine/usr/share/"
+    fi
+done
+
+# Assets (tema e ícones)
+cp -a "$ROOT/assets/." "$APPDIR/usr/share/lumina/assets/"
+for size in 16 24 32 48 64 128 256 512 1024; do
+    dir="$APPDIR/usr/share/icons/hicolor/${size}x${size}/apps"
+    mkdir -p "$dir"
+    cp "$ROOT/assets/icon-$size.png" "$dir/lumina-video-ai.png"
+done
+cp "$ROOT/assets/icon-256.png" "$APPDIR/lumina-video-ai.png"
+cp "$ROOT/packaging/lumina-video-ai.desktop" "$APPDIR/lumina-video-ai.desktop"
+cp "$ROOT/packaging/lumina-video-ai.desktop" "$APPDIR/usr/share/applications/lumina-video-ai.desktop"
+cp "$ROOT/packaging/AppRun" "$APPDIR/AppRun"
+chmod +x "$APPDIR/AppRun"
+ln -sf ../../AppRun "$APPDIR/usr/bin/lumina-video-ai"
+
+# ------------------------------------------------------------- appimagetool
+echo "==> Gerando o AppImage…"
+mkdir -p "$ROOT/dist"
+rm -f "$OUT" "$OUT.sha256"
+if [ ! -f "$APPIMAGETOOL" ]; then
+    echo "ERRO: appimagetool não encontrado em $APPIMAGETOOL" >&2
+    exit 1
+fi
+chmod +x "$APPIMAGETOOL" 2>/dev/null || true
+if ! ARCH=x86_64 "$APPIMAGETOOL" --no-appstream "$APPDIR" "$OUT" >"$BUILD/appimagetool.log" 2>&1; then
+    # Fallback para sistemas sem FUSE funcional
+    ARCH=x86_64 "$APPIMAGETOOL" --appimage-extract-and-run --no-appstream "$APPDIR" "$OUT" >"$BUILD/appimagetool.log" 2>&1 || {
+        tail -30 "$BUILD/appimagetool.log" >&2
+        echo "ERRO: appimagetool falhou (veja $BUILD/appimagetool.log)." >&2
+        exit 1
+    }
+fi
+chmod +x "$OUT"
+( cd "$ROOT/dist" && sha256sum "Lumina-Video-AI-x86_64.AppImage" > "Lumina-Video-AI-x86_64.AppImage.sha256" )
+
+echo "==> Pronto:"
+ls -lh "$OUT" "$OUT.sha256"
+cat "$OUT.sha256"
