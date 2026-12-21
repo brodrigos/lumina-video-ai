@@ -51,7 +51,7 @@ jobs:
           chmod +x "$HOME"/.cache/lumina-tools/*.AppImage
 
       - name: Compilar o AppImage
-        run: ./packaging/build_appimage.sh 2>&1 | tee /tmp/build_out.txt
+        run: bash packaging/build_appimage.sh 2>&1 | tee /tmp/build_out.txt
 
       - name: Teste rápido da versão
         run: |
