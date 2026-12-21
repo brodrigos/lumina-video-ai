@@ -2,7 +2,7 @@ name: Apply preview patch
 
 on:
   push:
-    paths: ["preview-app.patch", "preview-timeline.patch"]
+    paths: ["preview-patch.b64"]
 
 permissions:
   contents: write
@@ -17,17 +17,8 @@ jobs:
       - name: Aplicar o patch e enviar
         run: |
           set -euo pipefail
-          applied=0
-          for f in preview-app.patch preview-timeline.patch; do
-            if [ -f "$f" ] && git apply --check "$f" 2>/dev/null; then
-              git apply --verbose "$f"
-              applied=1
-            fi
-          done
-          if [ "$applied" = "0" ]; then
-            echo "nada a aplicar"
-            exit 0
-          fi
+          base64 -d preview-patch.b64 | gzip -dc > /tmp/preview.patch
+          git apply --verbose /tmp/preview.patch
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add lumina_video_ai/app.py lumina_video_ai/widgets/timeline.py
