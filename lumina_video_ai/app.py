@@ -8,8 +8,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
     QMainWindow, QMessageBox, QProgressBar, QProgressDialog, QPushButton,
@@ -23,7 +23,7 @@ from .engine import (
 )
 from .media import (
     MediaError, MediaInfo, detect_codecs, ffprobe_media, format_clock,
-    format_seconds, format_size,
+    format_seconds, format_size, launch_detached, open_external,
 )
 from .models import (
     PROCESSORS, REALCUGAN_NOISE_LEVELS, get_codec, get_model, target_dimensions,
@@ -132,7 +132,7 @@ class MainWindow(QMainWindow):
         self.github_btn = self._track_button(QPushButton("GitHub"))
         self.github_btn.setObjectName("flat")
         self.github_btn.setToolTip(GITHUB_URL)
-        self.github_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(GITHUB_URL)))
+        self.github_btn.clicked.connect(lambda: open_external(GITHUB_URL))
         self.export_btn = self._track_button(QPushButton("Exportar vídeo"))
         self.export_btn.setObjectName("primary")
         self.export_btn.setEnabled(False)
@@ -754,7 +754,7 @@ class MainWindow(QMainWindow):
             box.addButton("OK", QMessageBox.ButtonRole.AcceptRole)
             box.exec()
             if box.clickedButton() is open_btn:
-                QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
+                open_external(os.path.dirname(path))
         self._offer_pending_update()
 
     def _on_job_failed(self, message: str) -> None:
@@ -875,7 +875,7 @@ class MainWindow(QMainWindow):
         if install_btn is not None and clicked is install_btn:
             self._start_download(asset, release)
         elif page_btn is not None and clicked is page_btn:
-            QDesktopServices.openUrl(QUrl(str(release.get("html_url") or f"{GITHUB_URL}/releases/latest")))
+            open_external(str(release.get("html_url") or f"{GITHUB_URL}/releases/latest"))
 
     def _start_download(self, asset: dict, release: dict) -> None:
         url = str(asset.get("browser_download_url") or "")
@@ -947,7 +947,7 @@ class MainWindow(QMainWindow):
             return
         target = os.environ.get("APPIMAGE")
         if not target or not os.path.isfile(target):
-            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+            open_external(path)
             return
         if self.job is not None:
             self._pending_update = (path, release)
@@ -975,7 +975,7 @@ class MainWindow(QMainWindow):
             self, "Atualização instalada",
             f"A versão {str(release.get('tag_name') or 'nova')} foi instalada. O aplicativo será reiniciado agora.")
         self.controller.shutdown()
-        QProcess.startDetached(target, [])
+        launch_detached(target)
         QApplication.quit()
 
     def _offer_pending_update(self) -> None:
