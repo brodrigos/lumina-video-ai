@@ -83,7 +83,20 @@ QLabel#paneInfo { color: #7f90ad; font-size: 8.5pt; }
 QLabel#overlayTitle { color: #dbe4f5; font-size: 12pt; font-weight: 600; }
 QLabel#overlaySub { color: #8496b5; font-size: 9.5pt; }
 QFrame#timelinePanel { background-color: #0e1422; border-top: 1px solid #1c2740; }
-QFrame#queuePanel { background-color: #0c1220; border-top: 1px solid #1c2740; }
+QTabWidget#mainTabs::pane { border: none; background: transparent; }
+QTabWidget#mainTabs::tab-bar { alignment: left; }
+QTabWidget#mainTabs QTabBar::tab { background: transparent; color: #8fa3c4; padding: 8px 14px;
+    margin: 6px 2px 0 10px; border: none; border-bottom: 2px solid transparent;
+    font-size: 9pt; font-weight: 600; }
+QTabWidget#mainTabs QTabBar::tab:hover { color: #cbd5e1; }
+QTabWidget#mainTabs QTabBar::tab:selected { color: #f1f5f9; border-bottom: 2px solid #8b5cf6; }
+QTabWidget#mainTabs QTabBar#mainTabBar[queueRunning="true"]::tab:last { color: #ede9fe;
+    background-color: #1b1740; border-bottom: 2px solid #22d3ee;
+    border-top-left-radius: 7px; border-top-right-radius: 7px; }
+QTabWidget#mainTabs QTabBar#mainTabBar[queueRunning="true"]::tab:last:hover { color: #ffffff; }
+QTabWidget#mainTabs QTabBar#mainTabBar[queueRunning="true"]::tab:last:selected { color: #ffffff;
+    background-color: #241a52; border-bottom: 2px solid #22d3ee; }
+QWidget#editorTab, QWidget#queueTab { background: transparent; }
 QWidget#queueList { background: transparent; }
 QFrame#queueRow { background-color: #101728; border: 1px solid #1d2942; border-radius: 9px; }
 QLabel#queueName { color: #f1f5f9; font-weight: 600; font-size: 9.5pt; }
@@ -100,7 +113,7 @@ QLabel#timeLabel { color: #cbd5e1; font-family: "DejaVu Sans Mono", "Noto Sans M
     font-size: 9.5pt; font-weight: 600; }
 QProgressBar { background-color: #16203a; border: none; border-radius: 4px; max-height: 8px;
     min-height: 8px; text-align: center; color: transparent; }
-QFrame#queuePanel QProgressBar { max-height: 6px; min-height: 6px; }
+QWidget#queueTab QProgressBar { max-height: 6px; min-height: 6px; }
 QScrollArea { background: transparent; }
 QProgressBar::chunk { border-radius: 4px;
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #7c3aed, stop:1 #22d3ee); }

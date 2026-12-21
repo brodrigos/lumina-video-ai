@@ -8,14 +8,14 @@ Interface gráfica para Linux que melhora e amplia vídeos com IA usando o motor
 - **Original × pré-visualização ao mesmo tempo:** os dois vídeos tocam sincronizados, em loop no trecho, com o áudio do original.
 - **Ajustes específicos por modelo:** o painel lateral mostra só os campos que valem para o motor/modelo escolhido (Real-CUGAN: ruído, syncgap e threads; Anime4K: shader e escala/resolução; Real-ESRGAN: modelo e escala; RIFE: modelo, detecção de cena e Ultra HD). Cada campo tem explicação ao passar o mouse, inclusive os parâmetros Video2X (`-n`, `--realcugan-syncgap`, `--realcugan-threads`, `--libplacebo-shader`, `--rife-model`, `-t`, `--rife-uhd`).
 - **Modelos:** Real-ESRGAN (Plus live-action, Plus Anime, Anime Video v3), Real-CUGAN (SE, Pro, No-Denoise), Anime4K v4 (7 shaders: A, A+A, B, B+B, C, C+A e 4.1 GAN) e RIFE (v4.6, v4.25 e v4.26) para 60 fps.
-- **Fila de exportação:** adicione vários jobs (“Adicionar à fila”, “Adicionar vídeos…” ou “Exportar vídeo”), pause, retome, cancele ou remova cada job, e limpe os concluídos. A fila fica salva em `queue.json` e volta ao reabrir o app.
+- **Fila de exportação em aba própria:** a fila fica na aba **Fila de exportação**, fora do editor. Enquanto a fila roda, a aba mostra o progresso do job atual no título (ex.: `Fila de exportação (2) · 40%`) e fica destacada. Adicione vários jobs (“Adicionar à fila”, “Adicionar vídeos…” ou “Exportar vídeo”), pause, retome, cancele ou remova cada job, e limpe os concluídos. A fila fica salva em `queue.json` e volta ao reabrir o app.
 - **Pausa, cancelamento e retomada:** “Pausar” congela o processo atual (SIGSTOP no motor e no ffmpeg) e “Retomar” continua do mesmo ponto; “Cancelar” encerra e apaga o trabalho parcial. Se o app for fechado ou interrompido, os jobs em andamento voltam como interrompidos e continuam do checkpoint (chunks de 30 s nas exportações com segunda passada).
 - **Motor embutido:** o AppImage já traz o Video2X 6.4.0 e os modelos (Real-ESRGAN, Real-CUGAN, Anime4K e RIFE v4.6, v4.25 e v4.26); não precisa instalar o Video2X.
 - **Saída 1080p:** amplia com IA e reduz para 1080p com Lanczos em alta qualidade; mantém o áudio original.
 - **Codificação:** H.264 (x264), H.265 (x265), AV1 (SVT-AV1), H.264/H.265 NVENC (detectados automaticamente).
 - **Velocidade em fps:** durante o preview e a exportação, o andamento mostra quantos quadros por segundo (fps) estão sendo processados, além do tempo restante.
 - **Saída em 60 fps:** a opção **Aumentar para 60 fps (RIFE)** interpola os quadros com IA na GPU (para vídeos com menos de 60 fps); o encode final deixa a saída em 60 fps exatos.
-- **Versão visível:** a versão do app aparece no cabeçalho, no título da janela e no nome do arquivo exportado (ex.: `meu_video_lumina_v1.2.0_1080p.mp4`).
+- **Versão visível:** a versão do app aparece no cabeçalho, no título da janela e no nome do arquivo exportado (ex.: `meu_video_lumina_v1.3.0_1080p.mp4`).
 - **Atualização automática:** o AppImage verifica as releases no GitHub, baixa a nova versão, confere o SHA-256, troca o próprio arquivo (com backup `.old`) e reinicia.
 - **Atalhos:** `Espaço` reproduz/pausa. Também aceita arrastar e soltar vídeos.
 
@@ -42,7 +42,7 @@ As próximas versões chegam pelo botão **Atualizações** (ou automaticamente 
 2. Escolha o motor, o modelo e a escala no painel lateral (passe o mouse nos campos para ver a explicação). Veja a resolução de saída logo abaixo. Se quiser, marque **Aumentar para 60 fps (RIFE)** e ajuste o RIFE.
 3. Arraste a barra **Posição no vídeo** até o ponto desejado e escolha a **Amostra** (5, 10, 15 ou 30 s). O trecho do preview aparece destacado na linha do tempo. Clique em **Pré-visualizar trecho**.
 4. Pressione ▶ para comparar o original e a pré-visualização lado a lado. O andamento mostra os fps e o tempo restante (também dá para pausar e retomar o preview).
-5. Clique em **Exportar vídeo** (pede o nome do arquivo, adiciona o job à fila e inicia) ou em **Adicionar à fila** / **Adicionar vídeos…** para montar uma fila de vários jobs. O nome do arquivo gerado inclui a versão do app (ex.: `meu_video_lumina_v1.2.0_1080p.mp4`).
+5. Clique em **Exportar vídeo** (pede o nome do arquivo, adiciona o job à fila e inicia) ou em **Adicionar à fila** / **Adicionar vídeos…** para montar uma fila de vários jobs. O nome do arquivo gerado inclui a versão do app (ex.: `meu_video_lumina_v1.3.0_1080p.mp4`).
 
 ### Fila, pausa e retomada
 

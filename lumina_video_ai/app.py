@@ -14,7 +14,7 @@ from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
     QMainWindow, QMessageBox, QProgressBar, QProgressDialog, QPushButton,
-    QScrollArea, QSizePolicy, QSlider, QSpinBox, QStyle, QVBoxLayout, QWidget,
+    QScrollArea, QSizePolicy, QSlider, QSpinBox, QStyle, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from . import APP_ID, APP_NAME, GITHUB_URL, __version__
@@ -51,6 +51,8 @@ VIDEO_EXTENSIONS = (
 
 SAMPLE_SECONDS: tuple[int, ...] = (5, 10, 15, 30)
 SAMPLE_DEFAULT_SECONDS = 5
+EDITOR_TAB_INDEX = 0
+QUEUE_TAB_INDEX = 1
 PREVIEW_HELP = (
     "Posicione a barra deslizante no tempo desejado, escolha a duração da amostra "
     "(5, 10, 15 ou 30 s) e clique em “Pré-visualizar trecho”."
@@ -480,8 +482,23 @@ class MainWindow(QMainWindow):
         main_layout.setSpacing(0)
         body_layout.addWidget(main_area, 1)
 
+        # Tabs keep the editor clean: the export queue lives in its own tab.
+        self.tabs = QTabWidget()
+        self.tabs.setObjectName("mainTabs")
+        self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().setObjectName("mainTabBar")
+        self.tabs.tabBar().setProperty("queueRunning", False)
+        main_layout.addWidget(self.tabs)
+
+        editor_tab = QWidget()
+        editor_tab.setObjectName("editorTab")
+        editor_layout = QVBoxLayout(editor_tab)
+        editor_layout.setContentsMargins(0, 0, 0, 0)
+        editor_layout.setSpacing(0)
+        self.tabs.addTab(editor_tab, "Pré-visualização")
+
         panes_row = QHBoxLayout()
-        panes_row.setContentsMargins(14, 14, 14, 12)
+        panes_row.setContentsMargins(14, 10, 14, 12)
         panes_row.setSpacing(12)
         self.orig_pane = VideoPane("ORIGINAL", accent=False)
         self.prev_pane = VideoPane("PRÉ-VISUALIZAÇÃO", accent=True)
@@ -491,7 +508,7 @@ class MainWindow(QMainWindow):
         self.prev_pane.chip.setToolTip(PREVIEW_HELP)
         panes_row.addWidget(self.orig_pane, 1)
         panes_row.addWidget(self.prev_pane, 1)
-        main_layout.addLayout(panes_row, 1)
+        editor_layout.addLayout(panes_row, 1)
 
         # ---- timeline panel
         panel = QFrame()
@@ -590,22 +607,21 @@ class MainWindow(QMainWindow):
         status_row.addWidget(self.pause_job_btn)
         status_row.addWidget(self.cancel_btn)
         panel_layout.addLayout(status_row)
-        main_layout.addWidget(panel)
+        editor_layout.addWidget(panel)
 
-        # ---- export queue panel
-        qpanel = QFrame()
-        qpanel.setObjectName("queuePanel")
-        qlayout = QVBoxLayout(qpanel)
-        qlayout.setContentsMargins(18, 8, 18, 10)
-        qlayout.setSpacing(6)
+        # ---- tab: export queue
+        queue_tab = QWidget()
+        queue_tab.setObjectName("queueTab")
+        self.queue_tab = queue_tab
+        qlayout = QVBoxLayout(queue_tab)
+        qlayout.setContentsMargins(18, 14, 18, 14)
+        qlayout.setSpacing(10)
         qhead = QHBoxLayout()
         qhead.setSpacing(8)
-        qtitle = QLabel("FILA DE EXPORTAÇÃO")
-        qtitle.setObjectName("cardTitle")
-        qtitle.setToolTip("Jobs de exportação processados em sequência. Cada job guarda os ajustes do momento em que foi adicionado.")
         self.queue_count_label = QLabel("0 jobs")
         self.queue_count_label.setObjectName("hint")
-        qhead.addWidget(qtitle)
+        self.queue_count_label.setToolTip(
+            "Jobs de exportação processados em sequência. Cada job guarda os ajustes do momento em que foi adicionado.")
         qhead.addWidget(self.queue_count_label)
         qhead.addStretch(1)
 
@@ -642,7 +658,6 @@ class MainWindow(QMainWindow):
         self.queue_scroll.setWidgetResizable(True)
         self.queue_scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.queue_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.queue_scroll.setFixedHeight(240)
         self.queue_scroll.viewport().setStyleSheet("background: transparent;")
         self.queue_list_widget = QWidget()
         self.queue_list_widget.setObjectName("queueList")
@@ -651,7 +666,7 @@ class MainWindow(QMainWindow):
         self.queue_list_layout.setContentsMargins(0, 0, 0, 0)
         self.queue_list_layout.setSpacing(6)
         self.queue_scroll.setWidget(self.queue_list_widget)
-        qlayout.addWidget(self.queue_scroll)
+        qlayout.addWidget(self.queue_scroll, 1)
         self.queue_empty_label = QLabel("A fila está vazia.")
         self.queue_empty_label.setObjectName("hint")
         self.queue_empty_label.setWordWrap(True)
@@ -659,7 +674,11 @@ class MainWindow(QMainWindow):
             "Abra um vídeo, ajuste o modelo e clique em “Adicionar à fila” ou “Adicionar vídeos…”. "
             "Cada job pode ser pausado, retomado ou cancelado. Se o app fechar, a fila volta ao abrir.")
         qlayout.addWidget(self.queue_empty_label)
-        main_layout.addWidget(qpanel)
+        qlayout.addStretch(1)
+        self.tabs.addTab(queue_tab, "Fila de exportação")
+        self.tabs.setTabToolTip(
+            QUEUE_TAB_INDEX,
+            "Jobs de exportação processados em sequência. Cada job guarda os ajustes do momento em que foi adicionado.")
 
         # player controller
         self.controller = PlaybackController(self.orig_pane.video, self.prev_pane.video, self)
@@ -1150,6 +1169,7 @@ class MainWindow(QMainWindow):
                 if row is not None:
                     row.update_from(job)
                 self._save_queue_throttled()
+            self._update_queue_buttons()
             self._set_status(f"{os.path.basename(job.media.path) if job else 'Job'}: {status}")
             return
         self._set_status(status)
@@ -1325,6 +1345,7 @@ class MainWindow(QMainWindow):
         self._save_queue()
         self._rebuild_queue_rows()
         if restored:
+            self.tabs.setCurrentIndex(QUEUE_TAB_INDEX)
             self._set_status(
                 f"Fila restaurada: {len(restored)} job(s) interrompido(s). "
                 "Clique em Retomar fila para continuar do último checkpoint.")
@@ -1366,6 +1387,23 @@ class MainWindow(QMainWindow):
         if done:
             count_txt += f" · {done} concluído" + ("" if done == 1 else "s")
         self.queue_count_label.setText(count_txt)
+        running_now = active_queue and not active_paused
+        active_progress = None
+        if running_now:
+            active_item = self._queue_job(self.active_queue_id)
+            if active_item is not None and active_item.status == "running":
+                active_progress = active_item.progress
+        tab_title = f"Fila de exportação ({total})" if total else "Fila de exportação"
+        if total and active_progress is not None:
+            tab_title += f" · {active_progress}%"
+        if self.tabs.tabText(QUEUE_TAB_INDEX) != tab_title:
+            self.tabs.setTabText(QUEUE_TAB_INDEX, tab_title)
+        bar = self.tabs.tabBar()
+        if bool(bar.property("queueRunning")) != running_now:
+            bar.setProperty("queueRunning", running_now)
+            bar.style().unpolish(bar)
+            bar.style().polish(bar)
+            bar.update()
         engine_ok = self.engine is not None
         self.add_batch_btn.setEnabled(engine_ok and not preview_busy)
         self.queue_start_btn.setEnabled(engine_ok and self.job is None and pending)
@@ -1590,6 +1628,7 @@ class MainWindow(QMainWindow):
         if not path:
             return
         self._enqueue_job(self.media, settings, path, start=False)
+        self.tabs.setCurrentIndex(QUEUE_TAB_INDEX)
 
     def add_videos_to_queue(self) -> None:
         if not self.engine or self._preview_busy():
@@ -1617,6 +1656,7 @@ class MainWindow(QMainWindow):
             self._enqueue_job(info, settings, self._unique_output(out), start=False)
             added += 1
         if added:
+            self.tabs.setCurrentIndex(QUEUE_TAB_INDEX)
             self._set_status(
                 f"{added} vídeo(s) adicionado(s) à fila. Clique em Iniciar fila para processar.")
         if errors:
