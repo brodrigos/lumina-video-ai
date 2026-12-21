@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Lumina Video AI
+GenericName=AI Video Upscaler
+Comment=Melhore e amplie vídeos com IA (Real-ESRGAN, Real-CUGAN, Anime4K)
+Exec=lumina-video-ai %F
+Icon=lumina-video-ai
+Terminal=false
+Categories=AudioVideo;Video;
+StartupNotify=true
+StartupWMClass=lumina-video-ai
+MimeType=video/mp4;video/x-matroska;video/quicktime;video/x-msvideo;video/webm;video/mpeg;video/mp2t;video/x-m4v;
+Keywords=video;upscale;AI;IA;anime;esrgan;cugan;anime4k;video2x;av1;
