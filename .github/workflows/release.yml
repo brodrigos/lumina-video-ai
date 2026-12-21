@@ -24,7 +24,10 @@ jobs:
       - name: Instalar dependências do sistema
         run: |
           sudo apt-get update
-          sudo apt-get install -y librsvg2-bin libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libopengl0
+          sudo apt-get install -y librsvg2-bin libegl1 libgl1 libopengl0 libxkbcommon0 libxkbcommon-x11-0 \
+            libfontconfig1 libdbus-1-3 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xfixes0 libxcb-xinerama0 \
+            libxcb-xkb1 libxcb-sync1 libxcb-shm0 libpulse0 libasound2t64 || true
           sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2 || true
 
       - name: Configurar Python
@@ -50,6 +53,24 @@ jobs:
       - name: Compilar o AppImage
         run: ./packaging/build_appimage.sh 2>&1 | tee /tmp/build_out.txt
 
+      - name: Teste rápido da versão
+        run: |
+          APP="$PWD/dist/Lumina-Video-AI-x86_64.AppImage"
+          mkdir -p /tmp/appimg-test && cd /tmp/appimg-test
+          "$APP" --appimage-extract >/dev/null
+          QT_QPA_PLATFORM=offscreen ./squashfs-root/AppRun --version
+
+      - name: Publicar os arquivos na release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(.venv/bin/python -c 'import lumina_video_ai; print(lumina_video_ai.__version__)')"
+          TAG="v${VERSION}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Lumina Video AI ${VERSION}" --generate-notes
+          fi
+          gh release upload "$TAG" dist/Lumina-Video-AI-x86_64.AppImage dist/Lumina-Video-AI-x86_64.AppImage.sha256 --clobber
+
       - name: Diagnóstico em caso de falha
         if: failure()
         env:
@@ -58,12 +79,12 @@ jobs:
           {
             echo "=== saida do build ==="
             tail -n 60 /tmp/build_out.txt 2>/dev/null || echo "(ausente)"
+            echo "=== teste rapido ==="
+            ( cd /tmp/appimg-test 2>/dev/null && QT_QPA_PLATFORM=offscreen ./squashfs-root/AppRun --version 2>&1 | tail -n 25 ) || echo "(sem appimg-test)"
             echo "=== pyinstaller.log ==="
-            tail -n 80 build/pyinstaller.log 2>/dev/null || echo "(ausente)"
+            tail -n 60 build/pyinstaller.log 2>/dev/null || echo "(ausente)"
             echo "=== appimagetool.log ==="
-            tail -n 40 build/appimagetool.log 2>/dev/null || echo "(ausente)"
-            echo "=== ls build ==="
-            ls -la build 2>/dev/null || true
+            tail -n 30 build/appimagetool.log 2>/dev/null || echo "(ausente)"
             echo "=== ls dist ==="
             ls -la dist 2>/dev/null || true
           } > /tmp/diag.txt
@@ -76,21 +97,3 @@ jobs:
             gh api -X PUT "repos/${{ github.repository }}/contents/ci-diagnostic.txt" \
               -f message="ci: diagnostico do build" -f content="$B64" -f branch=main >/dev/null
           fi
-
-      - name: Teste rápido da versão
-        run: |
-          APP="$PWD/dist/Lumina-Video-AI-x86_64.AppImage"
-          mkdir -p /tmp/appimg-test && cd /tmp/appimg-test
-          "$APP" --appimage-extract >/dev/null
-          ./squashfs-root/AppRun --version
-
-      - name: Publicar os arquivos na release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          VERSION="$(.venv/bin/python -c 'import lumina_video_ai; print(lumina_video_ai.__version__)')"
-          TAG="v${VERSION}"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "Lumina Video AI ${VERSION}" --generate-notes
-          fi
-          gh release upload "$TAG" dist/Lumina-Video-AI-x86_64.AppImage dist/Lumina-Video-AI-x86_64.AppImage.sha256 --clobber
