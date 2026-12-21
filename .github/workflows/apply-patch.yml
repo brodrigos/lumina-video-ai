@@ -1,0 +1,32 @@
+name: Apply pending patch
+on:
+  push:
+    paths:
+      - preview-patch.b64
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply patch
+        run: |
+          if [ ! -f preview-patch.b64 ]; then echo "nada a aplicar"; exit 0; fi
+          if xz -t preview-patch.b64 2>/dev/null; then
+            xz -dc preview-patch.b64 > /tmp/preview.patch
+          elif gzip -t preview-patch.b64 2>/dev/null; then
+            gzip -dc preview-patch.b64 > /tmp/preview.patch
+          elif base64 -d preview-patch.b64 2>/dev/null | xz -dc > /tmp/preview.patch 2>/dev/null; then
+            :
+          else
+            base64 -d preview-patch.b64 | gzip -dc > /tmp/preview.patch
+          fi
+          git apply --whitespace=nowarn /tmp/preview.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A README.md lumina_video_ai packaging pyproject.toml
+          git commit -m "Lumina Video AI 1.1.0: fps no progresso, versao na tela e no nome do arquivo, e opcao 60 fps (RIFE)"
+          git push
