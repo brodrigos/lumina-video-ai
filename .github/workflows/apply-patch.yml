@@ -2,7 +2,7 @@ name: Apply pending patch
 on:
   push:
     paths:
-      - preview-patch.b64
+      - pp3
 permissions:
   contents: write
 jobs:
@@ -14,16 +14,15 @@ jobs:
           fetch-depth: 0
       - name: Apply patch
         run: |
-          if [ ! -f preview-patch.b64 ]; then echo "nada a aplicar"; exit 0; fi
-          if xz -t preview-patch.b64 2>/dev/null; then
-            xz -dc preview-patch.b64 > /tmp/preview.patch
-          elif gzip -t preview-patch.b64 2>/dev/null; then
-            gzip -dc preview-patch.b64 > /tmp/preview.patch
-          elif base64 -d preview-patch.b64 2>/dev/null | xz -dc > /tmp/preview.patch 2>/dev/null; then
-            :
+          if [ ! -f pp1 ] || [ ! -f pp2 ] || [ ! -f pp3 ]; then echo "nada a aplicar"; exit 0; fi
+          cat pp1 pp2 pp3 > /tmp/pp.raw
+          if [ "$(head -c6 /tmp/pp.raw | od -An -tx1 | tr -d ' \n')" = "fd377a585a00" ]; then
+            cp /tmp/pp.raw /tmp/pp.xz
           else
-            base64 -d preview-patch.b64 | gzip -dc > /tmp/preview.patch
+            base64 -d /tmp/pp.raw > /tmp/pp.xz
           fi
+          xz -dc /tmp/pp.xz > /tmp/preview.patch
+          echo "351432c79182f1a9144f0e5fb1d936594f4a2d2a92f7984621ad1ce554461b69  /tmp/preview.patch" | sha256sum -c -
           git apply --whitespace=nowarn /tmp/preview.patch
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
