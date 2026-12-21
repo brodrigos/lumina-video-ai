@@ -1,4 +1,4 @@
-"""AI engine catalog (processors, models) and resolution helpers."""
+"""AI engine catalog (processors, models), model parameters and resolution helpers."""
 
 from __future__ import annotations
 
@@ -7,6 +7,11 @@ from dataclasses import dataclass
 
 TARGET_FPS = 60
 RIFE_MODEL = "rife-v4.6"
+
+# Defaults matching the Video2X 6.4.0 command line.
+REALCUGAN_DEFAULT_THREADS = 1
+REALCUGAN_DEFAULT_SYNCGAP = 3
+RIFE_DEFAULT_SCENE_THRESH = 100
 
 
 @dataclass(frozen=True)
@@ -57,7 +62,7 @@ PROCESSORS: tuple[ProcessorSpec, ...] = (
                 key="realesrgan-plus-anime",
                 label="Plus Anime (anime, 4x)",
                 scales=(4,),
-                note="Para anime e desenho animado.",
+                note="Para anime e desenho animado. Só funciona em 4x.",
                 speed_hint="moderado",
             ),
             ModelSpec(
@@ -93,7 +98,7 @@ PROCESSORS: tuple[ProcessorSpec, ...] = (
                 key="models-nose",
                 label="No-Denoise — Anime (2x)",
                 scales=(2,),
-                note="Anime; preserva a textura/ruído original.",
+                note="Anime; preserva a textura/ruído original. Só 2x e sem redução de ruído.",
                 speed_hint="rápido",
             ),
         ),
@@ -120,10 +125,26 @@ PROCESSORS: tuple[ProcessorSpec, ...] = (
                 calibrated_fps=12.0,
             ),
             ModelSpec(
+                key="anime4k-v4-b",
+                label="Anime4K B",
+                scales=(2, 3, 4),
+                note="Muito rápido; suaviza linhas e reduz serrilhado.",
+                speed_hint="≈ 12 fps (480×360)",
+                calibrated_fps=12.0,
+            ),
+            ModelSpec(
                 key="anime4k-v4-b+b",
                 label="Anime4K B+B",
                 scales=(2, 3, 4),
                 note="Muito rápido; suaviza e reforça bordas.",
+                speed_hint="≈ 12 fps (480×360)",
+                calibrated_fps=12.0,
+            ),
+            ModelSpec(
+                key="anime4k-v4-c",
+                label="Anime4K C",
+                scales=(2, 3, 4),
+                note="Muito rápido; realça detalhes finos e texturas.",
                 speed_hint="≈ 12 fps (480×360)",
                 calibrated_fps=12.0,
             ),
@@ -147,13 +168,91 @@ PROCESSORS: tuple[ProcessorSpec, ...] = (
     ),
 )
 
-REALCUGAN_NOISE_LEVELS: tuple[tuple[int, str], ...] = (
-    (-1, "Sem redução de ruído"),
-    (0, "Conservadora"),
-    (1, "Leve"),
-    (2, "Média"),
-    (3, "Forte"),
+# Real-CUGAN noise levels accepted by the Video2X 6.4.0 command line (0..3).
+# -1 (conservative) exists in the model folder, but Video2X 6.4.0 rejects it on
+# the command line, so it is not offered.
+REALCUGAN_NOISE_LABELS: dict[int, str] = {
+    0: "Sem redução de ruído",
+    1: "Leve (1x)",
+    2: "Média (2x)",
+    3: "Forte (3x)",
+}
+
+REALCUGAN_NOISE_TIPS: dict[int, str] = {
+    0: "Usa o modelo no-denoise: preserva grão, textura e traços originais. "
+       "Funciona em qualquer modelo e escala do Real-CUGAN.",
+    1: "Usa o modelo denoise1x: remove pouco ruído. Só existe no modelo SE em 2×.",
+    2: "Usa o modelo denoise2x: remove ruído moderado. Só existe no modelo SE em 2×.",
+    3: "Usa o modelo denoise3x: remove mais ruído, mas pode suavizar detalhes finos. "
+       "Disponível em SE (2×/3×/4×) e Pro (2×/3×).",
+}
+
+REALCUGAN_SYNCGAPS: tuple[tuple[int, str, str], ...] = (
+    (0, "0 — Sem sincronização",
+     "Processa cada quadro sem esperar os quadros seguintes. É o mais rápido e o único modo do No-Denoise."),
+    (1, "1 — Sincronização precisa",
+     "Espera os quadros vizinhos antes de gerar a saída. Reduz cintilação, com mais uso de memória."),
+    (2, "2 — Sincronização aproximada",
+     "Meio-termo entre velocidade e estabilidade entre quadros."),
+    (3, "3 — Sincronização mínima (padrão)",
+     "Pouca espera entre quadros: rápido, mas pode mostrar pequena cintilação em cenas com movimento."),
 )
+
+RIFE_MODELS: tuple[tuple[str, str, str], ...] = (
+    ("rife-v4.6", "RIFE v4.6 (recomendado)",
+     "Modelo incluído no AppImage. Bom equilíbrio entre qualidade e velocidade para 60 fps."),
+    ("rife-v4.25", "RIFE v4.25",
+     "Modelo mais novo incluído no AppImage. Pode gerar quadros mais limpos em movimento rápido."),
+    ("rife-v4.26", "RIFE v4.26",
+     "Versão mais recente incluída no AppImage. Compare em um trecho curto antes de exportar."),
+)
+
+
+def get_processor(key: str) -> ProcessorSpec:
+    for proc in PROCESSORS:
+        if proc.key == key:
+            return proc
+    return PROCESSORS[0]
+
+
+def get_model(processor_key: str, model_key: str) -> ModelSpec:
+    proc = get_processor(processor_key)
+    for model in proc.models:
+        if model.key == model_key:
+            return model
+    return proc.models[0]
+
+
+def realcugan_noise_levels(model_key: str, scale: int) -> tuple[int, ...]:
+    """Noise levels that have bundled model files for this Real-CUGAN model and scale."""
+    if model_key == "models-nose":
+        return (0,)
+    if model_key == "models-se" and int(scale) == 2:
+        return (0, 1, 2, 3)
+    return (0, 3)
+
+
+def model_param_summary(processor_key: str, model_key: str) -> str:
+    """Short description of the Video2X parameters available for this model."""
+    if processor_key == "realesrgan":
+        model = get_model(processor_key, model_key)
+        scales = "/".join(f"{s}×" for s in model.scales)
+        return (
+            f"Parâmetros Video2X: --realesrgan-model {model.key} e escala {scales}. "
+            "Não há ajuste de ruído nem de shader neste modelo."
+        )
+    if processor_key == "realcugan":
+        return (
+            "Parâmetros Video2X: --realcugan-model, escala, nível de ruído (-n), "
+            "--realcugan-threads e --realcugan-syncgap. As opções de ruído mudam com o modelo e a escala."
+        )
+    if processor_key == "libplacebo":
+        return (
+            "Parâmetros Video2X: --libplacebo-shader e largura/altura de saída (-w/-h). "
+            "A escala ou a redução para 1080p define o tamanho final."
+        )
+    return ""
+
 
 CODECS: tuple[CodecSpec, ...] = (
     CodecSpec(
@@ -202,20 +301,6 @@ CODECS: tuple[CodecSpec, ...] = (
         note="Codificação na GPU NVIDIA (rápida).",
     ),
 )
-
-def get_processor(key: str) -> ProcessorSpec:
-    for proc in PROCESSORS:
-        if proc.key == key:
-            return proc
-    return PROCESSORS[0]
-
-
-def get_model(processor_key: str, model_key: str) -> ModelSpec:
-    proc = get_processor(processor_key)
-    for model in proc.models:
-        if model.key == model_key:
-            return model
-    return proc.models[0]
 
 
 def get_codec(key: str) -> CodecSpec:

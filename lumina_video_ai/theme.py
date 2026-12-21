@@ -83,10 +83,25 @@ QLabel#paneInfo { color: #7f90ad; font-size: 8.5pt; }
 QLabel#overlayTitle { color: #dbe4f5; font-size: 12pt; font-weight: 600; }
 QLabel#overlaySub { color: #8496b5; font-size: 9.5pt; }
 QFrame#timelinePanel { background-color: #0e1422; border-top: 1px solid #1c2740; }
+QFrame#queuePanel { background-color: #0c1220; border-top: 1px solid #1c2740; }
+QWidget#queueList { background: transparent; }
+QFrame#queueRow { background-color: #101728; border: 1px solid #1d2942; border-radius: 9px; }
+QLabel#queueName { color: #f1f5f9; font-weight: 600; font-size: 9.5pt; }
+QLabel#queueStatus { font-size: 8.5pt; }
+QPushButton#queueBtn { background-color: #1a2338; border: 1px solid #2b3a5c; border-radius: 6px;
+    padding: 4px 10px; font-size: 8.5pt; font-weight: 600; min-height: 14px; }
+QPushButton#queueBtn:hover { background-color: #22304d; border-color: #3d5280; }
+QPushButton#queueBtn:disabled { color: #5b6a86; background-color: #121a2c; border-color: #1c2740; }
+QPushButton#queueBtnDanger { background-color: #2a1620; border: 1px solid #5c2a3c; border-radius: 6px;
+    padding: 4px 10px; color: #fda4af; font-size: 8.5pt; font-weight: 600; min-height: 14px; }
+QPushButton#queueBtnDanger:hover { background-color: #3a1d2b; border-color: #9f1239; color: #fecdd3; }
+QPushButton#queueBtnDanger:disabled { color: #5b6a86; background-color: #121a2c; border-color: #1c2740; }
 QLabel#timeLabel { color: #cbd5e1; font-family: "DejaVu Sans Mono", "Noto Sans Mono", monospace;
     font-size: 9.5pt; font-weight: 600; }
 QProgressBar { background-color: #16203a; border: none; border-radius: 4px; max-height: 8px;
     min-height: 8px; text-align: center; color: transparent; }
+QFrame#queuePanel QProgressBar { max-height: 6px; min-height: 6px; }
+QScrollArea { background: transparent; }
 QProgressBar::chunk { border-radius: 4px;
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #7c3aed, stop:1 #22d3ee); }
 QScrollBar:vertical { background: transparent; width: 8px; margin: 2px; }

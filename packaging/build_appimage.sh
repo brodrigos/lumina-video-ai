@@ -87,8 +87,12 @@ for model in realesrgan realcugan libplacebo; do
           "$APPDIR/usr/share/lumina/engine/usr/share/video2x/models/"
 done
 mkdir -p "$APPDIR/usr/share/lumina/engine/usr/share/video2x/models/rife"
-cp -a "$ENGINE/usr/share/video2x/models/rife/rife-v4.6" \
-      "$APPDIR/usr/share/lumina/engine/usr/share/video2x/models/rife/"
+for rife in rife-v4.6 rife-v4.25 rife-v4.26; do
+    if [ -d "$ENGINE/usr/share/video2x/models/rife/$rife" ]; then
+        cp -a "$ENGINE/usr/share/video2x/models/rife/$rife" \
+              "$APPDIR/usr/share/lumina/engine/usr/share/video2x/models/rife/"
+    fi
+done
 for extra in licenses; do
     if [ -d "$ENGINE/usr/share/$extra" ]; then
         cp -a "$ENGINE/usr/share/$extra" "$APPDIR/usr/share/lumina/engine/usr/share/"
